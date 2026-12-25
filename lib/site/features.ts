@@ -1,6 +1,8 @@
 export interface Feature {
   slug: string;
   title: string;
+  /** Browser-tab and search title, where the page heading alone says too little. */
+  seoTitle: string;
   /** Short name for cards. */
   short: string;
   tagline: string;
@@ -20,6 +22,7 @@ export const FEATURES: Feature[] = [
   {
     slug: "famous-parts",
     title: "Only the famous parts",
+    seoTitle: "Play only the best part of every song",
     short: "Famous parts",
     tagline: "The hook is the product. The rest is filler.",
     description:
@@ -45,14 +48,15 @@ export const FEATURES: Feature[] = [
   {
     slug: "ai-transitions",
     title: "DJ transitions, planned by AI",
+    seoTitle: "AI DJ transitions, picked for each pair of songs",
     short: "AI transitions",
-    tagline: "Ten beat-locked moves. The AI picks the right one for each pair.",
+    tagline: "Fifteen beat-locked moves. The AI picks the right one for each pair.",
     description:
-      "Crossfade, bass swap, filter sweep, echo out, loop roll, brake, riser, double drop, vocal handoff. Everplay picks a transition per pair of songs and lands it on the beat.",
+      "Everplay picks from fifteen DJ transitions for each pair of songs, from bass swaps to double drops, and lands the move on the beat.",
     route: "/mix",
     accent: "b",
     body: [
-      "A crossfade is the same move for every pair of songs. A DJ chooses. Everplay's engine implements ten transition styles, all scheduled on the audio clock against the beat grid, and a planner chooses one per pair from the tempo gap, the keys, the energy of each side and how the songs end.",
+      "A crossfade is the same move for every pair of songs. A DJ chooses. Everplay's engine implements fifteen transition styles, all scheduled on the audio clock against the beat grid, and a planner chooses one per pair from the tempo gap, the keys, the energy of each side and how the songs end.",
       "You can leave it on auto, or force a style yourself. Either way the transition is planned while the current song plays, so nothing is computed at the moment of the mix.",
     ],
     points: [
@@ -63,13 +67,14 @@ export const FEATURES: Feature[] = [
     ],
     steps: [
       { title: "Read both songs", text: "Tempo, key, energy at the exit and entry points, and how each song ends." },
-      { title: "Choose a move", text: "A planner picks a style, falling back to simpler ones when a fancy move would clash. The reason is shown." },
+      { title: "Choose a move", text: "A planner picks a style, falling back to simpler ones when a fancy move would clash. Auto-DJ mode shows the reason." },
       { title: "Land on the beat", text: "Both decks are scheduled on the audio clock, so the drop is sample-accurate rather than timer-accurate." },
     ],
   },
   {
     slug: "vibe-prompt",
     title: "Say a vibe, get a set",
+    seoTitle: "Make a DJ set from a mood or vibe",
     short: "Vibe prompt",
     tagline: "No library, no search, no queue building.",
     description:
@@ -95,6 +100,7 @@ export const FEATURES: Feature[] = [
   {
     slug: "vocal-handoff",
     title: "Vocal handoff",
+    seoTitle: "Vocal handoff transition: swap the beat, then the singer",
     short: "Vocal handoff",
     tagline: "The beat changes first. The singer follows later.",
     description:
@@ -120,6 +126,7 @@ export const FEATURES: Feature[] = [
   {
     slug: "harmonic-mixing",
     title: "Harmonic mixing",
+    seoTitle: "Harmonic mixing by key and tempo",
     short: "Key and tempo",
     tagline: "Smooth, not clashing.",
     description:
@@ -145,6 +152,7 @@ export const FEATURES: Feature[] = [
   {
     slug: "karaoke",
     title: "Karaoke and Sing-It Showdown",
+    seoTitle: "Karaoke with synced lyrics and a team singing game",
     short: "Karaoke",
     tagline: "Vocals out, lyrics on screen, you are the singer.",
     description: "Synced lyrics, tap-a-line-to-jump, and a two-team singing game that listens through your mic.",
@@ -163,6 +171,7 @@ export const FEATURES: Feature[] = [
   {
     slug: "talking-dj",
     title: "MC Fable, the talking DJ",
+    seoTitle: "An AI radio host that talks between songs",
     short: "Talking DJ",
     tagline: "An AI host that talks between songs and listens back.",
     description: "An AI DJ writes short banter, speaks it over ducked music, and responds to your voice.",
@@ -182,6 +191,7 @@ export const FEATURES: Feature[] = [
   {
     slug: "reels-feed",
     title: "Reels feed",
+    seoTitle: "Swipe through song hooks, mixed like a DJ",
     short: "Reels feed",
     tagline: "Swipe up. The swipe is the transition.",
     description: "A vertical feed of famous parts where swiping to the next card is the DJ transition.",
@@ -200,6 +210,7 @@ export const FEATURES: Feature[] = [
   {
     slug: "fx-pads",
     title: "FX pads and live controls",
+    seoTitle: "DJ FX pads: risers, horns and beat loops",
     short: "FX pads",
     tagline: "Risers, impacts, horns and loops under your fingers.",
     description: "A pad grid of risers, impacts and beat loops locked to the current song's tempo and bar.",
@@ -219,6 +230,7 @@ export const FEATURES: Feature[] = [
   {
     slug: "music-video-visualizer",
     title: "Music video visualizer",
+    seoTitle: "Music visualizer that reacts to beat and chords",
     short: "Visualizer",
     tagline: "Visuals that react to beat and chords in real time.",
     description: "Pick a visual framework or describe one and let AI code a visualizer that reacts to the music.",
@@ -237,24 +249,26 @@ export const FEATURES: Feature[] = [
   {
     slug: "export-reel",
     title: "Export a reel",
+    seoTitle: "Turn songs into a vertical mix video for Reels",
     short: "Export",
-    tagline: "Turn a set into a vertical video you can post.",
-    description: "Render a mega-mix of famous parts under a minute long as a vertical video for Reels or Shorts.",
+    tagline: "Turn two or three songs into a vertical video you can post.",
+    description: "Pick two or three songs and render their famous parts as a vertical video of up to about 70 seconds, for Reels or Shorts.",
     route: "/export",
     accent: "a",
     body: [
-      "Export renders a set of famous parts, up to a minute long, as a vertical video with the visuals you chose. It is the shareable artifact of the app: the mix that makes a friend ask what made it.",
+      "Pick two or three songs. Export joins their famous parts with smooth crossfades, up to about 70 seconds in all, and renders a vertical video showing each song's cover. It is the shareable artifact of the app: the mix that makes a friend ask what made it.",
     ],
-    points: ["Up to 60 seconds", "Vertical format", "Famous parts only", "Uses the same transitions as live playback"],
+    points: ["Up to 60 seconds", "Vertical format", "Famous parts only", "Download as audio or video"],
     steps: [
-      { title: "Build a set", text: "Any vibe works." },
-      { title: "Render", text: "Mixed offline with the same engine." },
+      { title: "Pick songs", text: "Two or three works best." },
+      { title: "Render", text: "The audio is ready first, then the video." },
       { title: "Share", text: "Download and post." },
     ],
   },
   {
     slug: "languages",
     title: "English, Hindi and Punjabi",
+    seoTitle: "An AI DJ for Hindi, Punjabi and English songs",
     short: "Languages",
     tagline: "Vibes that belong to each language, not translated chips.",
     description: "Hindi and Punjabi have their own vibes - shaadi dance floor, bhangra, sufi night - drawn from their own playlists.",
@@ -276,7 +290,7 @@ export function getFeature(slug: string) {
   return FEATURES.find((f) => f.slug === slug);
 }
 
-/** The ten beat-locked transition styles in the engine, with the idea of each. */
+/** Ten of the engine's fifteen beat-locked transition styles, with the idea of each. */
 export const TRANSITIONS = [
   {
     id: "crossfade",

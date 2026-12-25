@@ -2,12 +2,13 @@ import type { Metadata } from "next";
 import { PageHero } from "@/components/site/PageHero";
 import { Reveal } from "@/components/site/Reveal";
 import { CtaBand } from "@/components/site/CtaBand";
+import { pageMeta } from "@/lib/site/meta";
 
-export const metadata: Metadata = {
-  title: "About",
+export const metadata: Metadata = pageMeta({
+  title: "About Everplay: why we only play the hook",
   description: "Why Everplay exists: music listening hasn't changed in fifteen years, and the part of a song that matters is small.",
-  alternates: { canonical: "/about" },
-};
+  path: "/about",
+});
 
 const BELIEFS = [
   ["Prepare everything ahead.", "The user's action should only execute a decision already made. Any visible thinking at the moment of a transition breaks the illusion."],

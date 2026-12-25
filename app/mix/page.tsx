@@ -98,7 +98,7 @@ export default function MixPage() {
   }
 
   return (
-    <main className="mx-auto max-w-3xl p-6 space-y-6">
+    <main className="mx-auto w-full max-w-3xl p-6 space-y-6">
       <header>
         <h1 className="text-2xl font-bold">2-Song Mix</h1>
         <p className="text-sm text-zinc-400">
@@ -199,7 +199,7 @@ export default function MixPage() {
           </p>
           <p className="text-zinc-300">{plan.reasoning}</p>
           <p className="mt-1 text-xs text-zinc-500">
-            out @ {plan.outPoint}s → in @ {plan.inPoint}s
+            out @ {plan.outPoint.toFixed(1)}s → in @ {plan.inPoint.toFixed(1)}s
           </p>
         </div>
       )}

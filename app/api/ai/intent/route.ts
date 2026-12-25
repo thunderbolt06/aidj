@@ -1,12 +1,7 @@
 import { after, NextRequest, NextResponse } from "next/server";
-import Anthropic from "@anthropic-ai/sdk";
-import { extractJson } from "@/lib/server/extractJson";
-import {
-  libraryStats,
-  pickForIntent,
-  toTrack,
-  type IntentFilter,
-} from "@/lib/server/library";
+import { askJson, badRequest, readBody } from "@/lib/server/llm";
+import { libraryStats, pickForIntent, toTrack } from "@/lib/server/library";
+import { heuristicFilter } from "@/lib/server/promptSongs";
 import { knownLabels, loadVibeIndex, resolveVibes } from "@/lib/server/vibes";
 import { recordEvents } from "@/lib/server/events";
 import VIBES from "@/lib/vibes.json";
@@ -40,27 +35,6 @@ Respond with ONLY JSON:
   "instrumental": true | false | null   // true only if the vibe needs no vocals (focus, study, sleep)
 }`;
 
-/** No API key / model hiccup: read the vibe off its keywords. */
-function heuristicFilter(prompt: string, genres: string[], moods: string[]): IntentFilter & {
-  vibe: string;
-  transitionStyleHint: string;
-} {
-  const p = prompt.toLowerCase();
-  const has = (...w: string[]) => w.some((x) => p.includes(x));
-  const calm = has("chill", "calm", "relax", "sleep", "study", "focus", "lofi", "lo-fi", "sad", "rain", "night", "coding", "read");
-  const hype = has("party", "hype", "gym", "workout", "run", "dance", "energy", "banger", "club", "rave", "pump");
-  return {
-    vibe: prompt.slice(0, 40),
-    energyArc: hype ? "build" : calm ? "flat" : "peak_and_release",
-    transitionStyleHint: hype ? "bass_swap" : "crossfade",
-    genres: genres.filter((g) => p.includes(g.toLowerCase())),
-    moods: moods.filter((m) => p.includes(m.toLowerCase())),
-    keywords: p.split(/[^a-z0-9]+/).filter((w) => w.length > 3).slice(0, 4),
-    intensity: calm ? [0, 0.5] : hype ? [0.65, 1] : [0.35, 0.8],
-    instrumental: has("study", "focus", "coding", "sleep", "instrumental") ? true : null,
-  };
-}
-
 /** "Known vibes: ..." with the language-specific ones labelled as such. */
 function knownVibesLine(labels: string[]): string {
   const have = new Set(labels);
@@ -77,8 +51,25 @@ function knownVibesLine(labels: string[]): string {
   );
 }
 
+interface Body {
+  prompt?: string;
+  history?: string;
+  languages?: string[];
+  songSource?: string;
+  recent?: string[];
+  skipped?: string[];
+  exclude?: string[];
+  /** Energy wanted at each song of the set (0..1), from the energy-arc page. */
+  energies?: number[];
+}
+
 export async function POST(req: NextRequest) {
-  const { prompt, history, languages, songSource, recent, skipped, exclude } = await req.json();
+  const body = await readBody<Body>(req);
+  if (!body) return badRequest();
+  const { prompt, history, languages, songSource, recent, skipped, exclude } = body;
+  const energies = Array.isArray(body.energies)
+    ? body.energies.filter((e) => typeof e === "number" && e >= 0 && e <= 1)
+    : undefined;
   try {
     // facets of the chosen languages and crate only, so the plan is built from
     // genres and tags those songs actually carry
@@ -95,32 +86,23 @@ export async function POST(req: NextRequest) {
     const labels = knownLabels(index);
     const chip = labels.includes(text.trim().toLowerCase());
 
-    if (process.env.ANTHROPIC_API_KEY && !chip) {
+    if (!chip) {
       try {
-        const client = new Anthropic();
-        const msg = await client.messages.create({
-          model: "claude-haiku-4-5",
-          max_tokens: 400,
+        const ai = await askJson<typeof plan>({
           system: SYSTEM,
-          messages: [
-            {
-              role: "user",
-              content:
-                `Genres: ${stats.genres.map((g) => `${g.name} (${g.count})`).join(", ")}\n` +
-                (stats.moods.length
-                  ? `Moods: ${stats.moods.map((m) => `${m.name} (${m.count})`).join(", ")}\n`
-                  : "") +
-                `Tags: ${stats.tags.map((t) => t.name).join(", ")}\n` +
-                (labels.length ? knownVibesLine(labels) : "") +
-                `Listener's languages: ${Array.isArray(languages) && languages.length ? languages.join(", ") : "any"}\n` +
-                "\n" +
-                (history ? `Previous vibe context: ${history}\n` : "") +
-                `Vibe: ${prompt}`,
-            },
-          ],
+          maxTokens: 400,
+          user:
+            `Genres: ${stats.genres.map((g) => `${g.name} (${g.count})`).join(", ")}\n` +
+            (stats.moods.length
+              ? `Moods: ${stats.moods.map((m) => `${m.name} (${m.count})`).join(", ")}\n`
+              : "") +
+            `Tags: ${stats.tags.map((t) => t.name).join(", ")}\n` +
+            (labels.length ? knownVibesLine(labels) : "") +
+            `Listener's languages: ${Array.isArray(languages) && languages.length ? languages.join(", ") : "any"}\n` +
+            "\n" +
+            (history ? `Previous vibe context: ${history}\n` : "") +
+            `Vibe: ${prompt}`,
         });
-        const text = msg.content[0].type === "text" ? msg.content[0].text : "{}";
-        const ai = extractJson(text) as typeof plan;
         if (Array.isArray(ai.genres)) plan = { ...plan, ...ai };
       } catch {
         /* keep the heuristic plan - a vibe request must never dead-end */
@@ -140,6 +122,7 @@ export async function POST(req: NextRequest) {
       skipped,
       exclude: Array.isArray(exclude) ? exclude : [],
       source: songSource,
+      energies,
     };
     let rows = await pickForIntent(plan, 10, languages, pickOpts);
     // a filter that matches nothing (tiny library, odd vibe) falls back to energy alone
@@ -148,7 +131,7 @@ export async function POST(req: NextRequest) {
         { intensity: plan.intensity, energyArc: plan.energyArc },
         10,
         languages,
-        { recent, skipped, exclude: pickOpts.exclude, source: songSource }
+        { recent, skipped, exclude: pickOpts.exclude, source: songSource, energies }
       );
 
     return NextResponse.json({

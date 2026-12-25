@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { pickNext, toTrack } from "@/lib/server/library";
+import { badRequest, readBody } from "@/lib/server/llm";
 
 export const dynamic = "force-dynamic";
 
@@ -16,7 +17,9 @@ export const dynamic = "force-dynamic";
  * search keep working unchanged; `track` saves them the round-trip.
  */
 export async function POST(req: NextRequest) {
-  const { current, arc, exclude, languages, songSource, vibes, recent, skipped } = await req.json();
+  const body = await readBody<Parameters<typeof pickNext>[0] & { songSource?: string }>(req);
+  if (!body) return badRequest();
+  const { current, arc, exclude, languages, songSource, vibes, recent, skipped } = body;
   try {
     const picks = await pickNext({
       current,

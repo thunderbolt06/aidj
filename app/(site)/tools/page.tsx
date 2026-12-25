@@ -5,12 +5,13 @@ import { PageHero } from "@/components/site/PageHero";
 import { Reveal } from "@/components/site/Reveal";
 import { SpotlightGrid } from "@/components/site/SpotlightGrid";
 import { CtaBand } from "@/components/site/CtaBand";
+import { pageMeta } from "@/lib/site/meta";
 
-export const metadata: Metadata = {
-  title: "Free DJ and music tools",
+export const metadata: Metadata = pageMeta({
+  title: "Free DJ tools: BPM, key and Camelot wheel",
   description: "Free tools for DJs and playlist makers: tap tempo, BPM and key detector, Camelot wheel, delay time and pitch calculators. Run in your browser.",
-  alternates: { canonical: "/tools" },
-};
+  path: "/tools",
+});
 
 export default function ToolsIndex() {
   return (

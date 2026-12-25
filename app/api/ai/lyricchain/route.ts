@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import Anthropic from "@anthropic-ai/sdk";
-import { extractJson } from "@/lib/server/extractJson";
-import { knownSongs } from "@/lib/server/library";
+import { askJson, badRequest, readBody } from "@/lib/server/llm";
+import { knownSongs, pickNext } from "@/lib/server/library";
 import type { LyricLine } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -64,51 +63,67 @@ Respond ONLY with JSON (single words only, never lyric lines):
 You are also given "available": the numbered songs the app actually has. Pick ONLY from that
 list, by number (never the seed itself) - a song that is not on it cannot be played.`;
 
+interface Body {
+  title: string;
+  /** The seed's library id, so it can't be picked and its neighbours can. */
+  id?: string;
+  lines: LyricLine[];
+  famousStart?: number | null;
+}
+
+/**
+ * A chain without the model: sung songs that sit well next to the seed. The
+ * page then matches the actual lyrics of each pair (/api/ai/lyricmatch), which
+ * is where the shared word really comes from.
+ */
+async function neighbours(id: string | undefined) {
+  const picks = await pickNext({ current: id ? `id:${id}` : undefined, count: 9 });
+  return picks
+    .filter((p) => !p.row.instrumental)
+    .slice(0, 5)
+    .map(({ row }) => ({
+      query: `id:${row.id}`,
+      title: `${row.artist} - ${row.title}`,
+      sharedWord: null,
+      connection: "",
+    }));
+}
+
 export async function POST(req: NextRequest) {
-  const { title, lines, famousStart } = (await req.json()) as {
-    title: string;
-    lines: LyricLine[];
-    famousStart?: number | null;
-  };
+  const body = await readBody<Body>(req);
+  if (!body || !Array.isArray(body.lines)) return badRequest();
+  const { title, id, lines, famousStart } = body;
   try {
-    const songs = await knownSongs();
-    const client = new Anthropic();
-    const msg = await client.messages.create({
-      model: "claude-haiku-4-5",
-      max_tokens: 500,
-      system: SYSTEM,
-      messages: [
-        {
-          role: "user",
-          content: JSON.stringify({
-            seed: title,
-            hookWords: hookBank(lines, famousStart ?? null),
-            otherWords: wordBank(lines),
-            available: songs.map(
-              (r, i) => `${i + 1}. ${r.artist} - ${r.title}`,
-            ),
-          }),
-        },
-      ],
-    });
-    const text = msg.content[0].type === "text" ? msg.content[0].text : "{}";
-    const parsed = extractJson(text) as {
-      chain: { n: number; sharedWord?: string }[];
-    };
-    return NextResponse.json({
-      chain: parsed.chain
+    const songs = (await knownSongs()).filter((r) => r.id !== id);
+    try {
+      const parsed = await askJson<{ chain: { n: number; sharedWord?: string }[] }>({
+        system: SYSTEM,
+        maxTokens: 500,
+        timeoutMs: 20_000,
+        user: JSON.stringify({
+          seed: title,
+          hookWords: hookBank(lines, famousStart ?? null),
+          otherWords: wordBank(lines),
+          available: songs.map((r, i) => `${i + 1}. ${r.artist} - ${r.title}`),
+        }),
+      });
+      const chain = (parsed.chain ?? [])
         .filter((c) => songs[c.n - 1])
         .map((c) => ({
           query: `id:${songs[c.n - 1].id}`,
           title: `${songs[c.n - 1].artist} - ${songs[c.n - 1].title}`,
           sharedWord: c.sharedWord ?? null,
           connection: c.sharedWord ? `shares the word “${c.sharedWord}”` : "",
-        })),
-    });
+        }));
+      if (chain.length) return NextResponse.json({ chain });
+    } catch {
+      /* neighbours below */
+    }
+    return NextResponse.json({ chain: await neighbours(id) });
   } catch (e) {
     return NextResponse.json(
       { error: e instanceof Error ? e.message : "chain failed" },
-      { status: 502 },
+      { status: 503 },
     );
   }
 }

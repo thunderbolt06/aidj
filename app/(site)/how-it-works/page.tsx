@@ -4,12 +4,13 @@ import { PageHero } from "@/components/site/PageHero";
 import { Reveal } from "@/components/site/Reveal";
 import { FamousPartDemo } from "@/components/site/FamousPartDemo";
 import { CtaBand } from "@/components/site/CtaBand";
+import { pageMeta } from "@/lib/site/meta";
 
-export const metadata: Metadata = {
-  title: "How it works",
+export const metadata: Metadata = pageMeta({
+  title: "How Everplay's AI DJ works",
   description: "How Everplay analyses songs, picks what plays next, plans each DJ transition and lands it on the beat, all prepared ahead of time.",
-  alternates: { canonical: "/how-it-works" },
-};
+  path: "/how-it-works",
+});
 
 const STAGES = [
   {
@@ -26,7 +27,7 @@ const STAGES = [
   },
   {
     k: "4", t: "Plan the transition",
-    p: "A planner reads both songs - tempo gap, key compatibility, energy at the exit and entry, how the outgoing song ends - and picks one of ten styles. Heuristic fallbacks mean a failed AI call never stops the music.",
+    p: "A planner reads both songs - tempo gap, key compatibility, energy at the exit and entry, how the outgoing song ends - and picks one of fifteen styles. Heuristic fallbacks mean a failed AI call never stops the music.",
   },
   {
     k: "5", t: "Land it on the audio clock",

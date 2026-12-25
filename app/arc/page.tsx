@@ -2,12 +2,12 @@
 
 import { useMemo, useState } from "react";
 import type { Track } from "@/lib/types";
-import { searchTracks } from "@/lib/client/dj";
+import { planTracks } from "@/lib/client/dj";
 import { useAutoMix } from "@/lib/client/useAutoMix";
 import { getSelectedLanguageLabels } from "@/lib/client/langPrefs";
 import { getSongSource } from "@/lib/client/sourcePrefs";
 import { listenerHistory } from "@/lib/client/history";
-import { ARC_SHAPES, arcEnergyAt, type ArcShape } from "@/lib/audio/arc";
+import { ARC_SHAPES, arcEnergyAt, openingEnergies, type ArcShape } from "@/lib/audio/arc";
 import { HeatmapBar } from "@/components/HeatmapBar";
 import { Cover } from "@/components/Cover";
 import { TransitionRating } from "@/components/TransitionRating";
@@ -78,29 +78,23 @@ export default function ArcPage() {
 
   async function startJourney() {
     const text = prompt.trim() || "an all-night DJ set, crowd-pleasers";
-    setBusy("AI is planning the journey…");
+    setBusy("planning the journey…");
     try {
       const res = await fetch("/api/ai/intent", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          prompt: `${text} (energy arc: ${shape})`,
+          prompt: text,
+          energies: openingEnergies(shape, durationMin),
           languages: getSelectedLanguageLabels(),
           songSource: getSongSource(),
           ...listenerHistory(),
         }),
       });
-      if (!res.ok) throw new Error("intent failed - is ANTHROPIC_API_KEY set?");
-      const plan: { queries: string[]; vibes?: string[] } = await res.json();
+      if (!res.ok) throw new Error("couldn't reach the library - try again in a moment");
+      const plan: { queries: string[]; tracks?: Track[]; vibes?: string[] } = await res.json();
       setBusy("finding the opening songs…");
-      const found = await Promise.all(
-        plan.queries.map((q) =>
-          searchTracks(q)
-            .then((r) => r[0] ?? null)
-            .catch(() => null)
-        )
-      );
-      const tracks = found.filter((t): t is Track => !!t);
+      const tracks = await planTracks(plan);
       if (tracks.length < 2) throw new Error("couldn't find enough songs");
       mix.setQueue(tracks);
       setBusy("");
@@ -127,7 +121,7 @@ export default function ArcPage() {
   };
 
   return (
-    <main className="mx-auto max-w-3xl space-y-6 p-6">
+    <main className="mx-auto w-full max-w-3xl space-y-6 p-6">
       <TransitionRating hop={mix.lastHop} onRate={mix.rateHop} />
       <header>
         <h1 className="text-2xl font-bold">Energy-Arc Director</h1>

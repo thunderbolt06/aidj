@@ -5,12 +5,13 @@ import { PageHero } from "@/components/site/PageHero";
 import { Reveal } from "@/components/site/Reveal";
 import { SpotlightGrid } from "@/components/site/SpotlightGrid";
 import { CtaBand } from "@/components/site/CtaBand";
+import { pageMeta } from "@/lib/site/meta";
 
-export const metadata: Metadata = {
-  title: "Compare Everplay",
+export const metadata: Metadata = pageMeta({
+  title: "Everplay vs Spotify, Apple Music and DJ apps",
   description: "How Everplay compares with Spotify, Apple Music, djay Pro and VirtualDJ: transitions, set building, catalogue and who each is for.",
-  alternates: { canonical: "/compare" },
-};
+  path: "/compare",
+});
 
 export default function CompareIndex() {
   return (

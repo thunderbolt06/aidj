@@ -47,6 +47,14 @@ export async function GET(
   if (!/^[\w-]+$/.test(id)) return new NextResponse(null, { status: 400 });
 
   const remote = remoteCoverUrl(id);
+  // ?raw=1: the bytes from this origin, for a canvas that will be exported
+  if (remote && new URL(req.url).searchParams.has("raw")) {
+    const res = await fetch(remote).catch(() => null);
+    if (!res?.ok) return missing(id);
+    return new NextResponse(res.body, {
+      headers: { "Content-Type": "image/jpeg", "Cache-Control": "private, max-age=3600" },
+    });
+  }
   if (remote)
     return NextResponse.redirect(remote, {
       status: 302,

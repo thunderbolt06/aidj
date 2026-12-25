@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
-import Anthropic from "@anthropic-ai/sdk";
-import { extractJson } from "@/lib/server/extractJson";
-import type { TransitionPlan } from "@/lib/types";
+import { fallbackPlan, type PlanSide } from "@/lib/audio/fallbackPlan";
+import { askJson, badRequest, readBody } from "@/lib/server/llm";
+import type { TransitionPlan, TransitionStyle } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
 
@@ -86,38 +86,61 @@ Rules:
 
 Respond with ONLY a JSON object: {"style": "...", "outPoint": n, "inPoint": n, "duration": n, "beatMatch": bool, "reasoning": "one sentence, fun, DJ-speak"}`;
 
+/** Everything the planner may answer with (the engine performs nothing else). */
+const STYLES: TransitionStyle[] = [
+  "crossfade", "bass_swap", "filter_sweep", "echo_out", "cut", "loop_roll", "brake", "riser",
+  "double_drop", "silence_drop", "backspin", "tape_stop", "gate", "stem_acapella", "vocal_handoff",
+];
+
+const isPlan = (p: TransitionPlan) =>
+  STYLES.includes(p.style) && [p.outPoint, p.inPoint, p.duration].every((n) => Number.isFinite(n));
+
+interface Body {
+  /** {title, bpm, bpmConfidence, camelot, key, duration, energy, position, famousStart, vocalBreaks} */
+  trackA?: PlanSide & { position?: number };
+  /** {title, bpm, bpmConfidence, camelot, key, duration, energy, famousStart} */
+  trackB?: PlanSide;
+  /** keys compatible on the Camelot wheel? */
+  harmonic?: boolean;
+  stemsAvailable?: boolean;
+  handoffAvailable?: boolean;
+  /** { energy, phase, styleBias } when an arc set is running */
+  arc?: { energy: number };
+  /** tricks just used - avoid repeating */
+  recentStyles?: string[];
+}
+
 export async function POST(req: NextRequest) {
-  const body = await req.json();
-  const client = new Anthropic();
+  const body = await readBody<Body>(req);
+  if (!body?.trackA || !body.trackB) return badRequest();
 
-  const msg = await client.messages.create({
-    model: "claude-haiku-4-5",
-    max_tokens: 400,
-    system: SYSTEM,
-    messages: [
-      {
-        role: "user",
-        content: JSON.stringify({
-          trackA: body.trackA, // {title, bpm, bpmConfidence, camelot, key, duration, energy, position, famousStart, vocalBreaks}
-          trackB: body.trackB, // {title, bpm, bpmConfidence, camelot, key, duration, energy, famousStart}
-          harmonic: body.harmonic, // keys compatible on the Camelot wheel?
-          stemsAvailable: body.stemsAvailable ?? false, // may we pick stem_acapella?
-          handoffAvailable: body.handoffAvailable ?? false, // may we pick vocal_handoff?
-          arc: body.arc, // { energy, phase, styleBias } when an arc set is running
-          recentStyles: body.recentStyles ?? [], // tricks just used - avoid repeating
-        }),
-      },
-    ],
-  });
-
-  const text = msg.content[0].type === "text" ? msg.content[0].text : "{}";
-     try {
-    const plan = extractJson<TransitionPlan>(text);
-    return NextResponse.json(plan);
+  try {
+    const plan = await askJson<TransitionPlan>({
+      system: SYSTEM,
+      maxTokens: 400,
+      timeoutMs: 6000,
+      user: JSON.stringify({
+        trackA: body.trackA,
+        trackB: body.trackB,
+        harmonic: body.harmonic,
+        stemsAvailable: body.stemsAvailable ?? false,
+        handoffAvailable: body.handoffAvailable ?? false,
+        arc: body.arc,
+        recentStyles: body.recentStyles ?? [],
+      }),
+    });
+    if (isPlan(plan)) return NextResponse.json(plan);
   } catch {
-    return NextResponse.json(
-      { error: "model returned invalid plan", raw: text },
-      { status: 502 }
-    );
+    /* planned below - the set must never wait on the AI */
   }
+  return NextResponse.json(
+    fallbackPlan({
+      from: body.trackA,
+      to: body.trackB,
+      position: body.trackA.position ?? 0,
+      harmonic: body.harmonic ?? true,
+      arcEnergy: body.arc?.energy,
+      recentStyles: body.recentStyles,
+    })
+  );
 }

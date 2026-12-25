@@ -6,6 +6,7 @@ import { sortedPosts } from "@/lib/site/posts";
 import { TOOLS } from "@/lib/site/tools";
 import { FAQ } from "@/lib/site/faq";
 import { SITE_TAGLINE, SITE_URL } from "@/lib/site/config";
+import { pageMeta } from "@/lib/site/meta";
 import { HeroDeck } from "@/components/site/HeroDeck";
 import { VibeTyper } from "@/components/site/VibeTyper";
 import { Reveal } from "@/components/site/Reveal";
@@ -16,11 +17,11 @@ import { Counter } from "@/components/site/Counter";
 import { CtaBand } from "@/components/site/CtaBand";
 import { JsonLd } from "@/components/site/JsonLd";
 
-export const metadata: Metadata = {
-  title: { absolute: "Everplay - the AI DJ that never stops" },
-  description: SITE_TAGLINE,
-  alternates: { canonical: "/" },
-};
+export const metadata: Metadata = pageMeta({
+  title: "Everplay - the AI DJ that never stops",
+  description: "An AI DJ for parties, drives and workouts. Name a vibe in English, Hindi or Punjabi and it plays only the famous parts, mixed to the beat.",
+  path: "/",
+});
 
 const STEPS = [
   { n: "01", t: "Say a vibe", d: "Road trip. Late night chill. Shaadi dance floor. Type it, tap a chip, or just say it." },
@@ -73,8 +74,8 @@ export default function Welcome() {
             </p>
           </Reveal>
           <Reveal delay={240} className="mt-9 flex flex-wrap justify-center gap-3">
-            <Link href="/login" className="ep-btn ep-btn-primary">Open Everplay</Link>
-            <a href="#how" className="ep-btn ep-btn-ghost">See how it works</a>
+            <a href="#how" className="ep-btn ep-btn-primary">See how it works</a>
+            <Link href="/login" className="ep-btn ep-btn-ghost">Sign in</Link>
           </Reveal>
           <Reveal delay={320} className="mt-14">
             <VibeTyper />
@@ -148,8 +149,8 @@ export default function Welcome() {
         <div className="ep-wrap">
           <Reveal className="max-w-2xl">
             <div className="ep-eyebrow">Transition lab</div>
-            <h2 className="ep-h2 mt-3">Ten moves. The right one for each pair.</h2>
-            <p className="ep-lede mt-4">A crossfade is the same for every pair of songs. A DJ chooses. Pick a transition to see how the two songs trade places.</p>
+            <h2 className="ep-h2 mt-3">The right move for each pair.</h2>
+            <p className="ep-lede mt-4">A crossfade is the same for every pair of songs. A DJ chooses. Here are ten of Everplay&apos;s fifteen. Pick one to see how the two songs trade places.</p>
           </Reveal>
           <Reveal className="mt-10" delay={100}>
             <TransitionLab />
@@ -161,7 +162,7 @@ export default function Welcome() {
       <section className="border-y border-white/10 bg-white/[0.015] py-14">
         <dl className="ep-wrap grid gap-8 text-center sm:grid-cols-3">
           {[
-            { to: 10, s: "", l: "beat-locked transition styles" },
+            { to: 15, s: "", l: "beat-locked transition styles" },
             { to: 3, s: "", l: "languages with their own vibes" },
             { to: 17, s: "", l: "listening modes to explore" },
           ].map((x, i) => (
@@ -203,7 +204,7 @@ export default function Welcome() {
           <Reveal>
             <div className="ep-eyebrow">Compare</div>
             <h2 className="ep-h2 mt-3">A crossfade is a volume ramp. This is a plan.</h2>
-            <p className="ep-lede mt-4">Streaming apps fade one song out while the next fades in. DJ software gives you the decks. Everplay sits between: the result of a DJ, with none of the skill.</p>
+            <p className="ep-lede mt-4">A crossfade turns one song down while the next comes up. DJ software gives you the decks. Everplay sits between: the result of a DJ, with none of the skill.</p>
             <div className="mt-7 flex flex-wrap gap-3">
               <Link href="/compare" className="ep-btn ep-btn-ghost">See the comparisons</Link>
               <Link href="/blog/why-spotify-crossfade-sounds-off" className="ep-btn ep-btn-ghost">Why crossfade sounds off</Link>
@@ -220,7 +221,7 @@ export default function Welcome() {
                     ["Tempo-aware", "No", "Yes"],
                     ["Key-aware", "No", "Yes"],
                     ["Leaves on a phrase", "No", "Yes"],
-                    ["Different move per pair", "No", "Ten styles"],
+                    ["Different move per pair", "No", "Fifteen styles"],
                     ["Plays the hook", "No", "Yes"],
                   ].map(([a, b, c]) => (
                     <tr key={a}><th scope="row">{a}</th><td>{b}</td><td className="us">{c}</td></tr>
@@ -298,7 +299,7 @@ export default function Welcome() {
         </div>
       </section>
 
-      <CtaBand title="Say a vibe. Hear the mix." text="Open Everplay and let it play. It never stops." />
+      <CtaBand />
     </>
   );
 }

@@ -1,8 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { Track } from "@/lib/types";
-import { loadTrack, searchTracks } from "@/lib/client/dj";
+import { loadTrack, resolvePicks } from "@/lib/client/dj";
 import { useAutoMix } from "@/lib/client/useAutoMix";
 import { getSelectedLanguageLabels } from "@/lib/client/langPrefs";
 import { getSongSource } from "@/lib/client/sourcePrefs";
@@ -26,30 +26,29 @@ export default function GridPage() {
   const mix = useAutoMix();
   const [grid, setGrid] = useState<Suggestion[]>([]);
   const [busy, setBusy] = useState("");
+  // songs already played in this set: the doors out must lead somewhere new
+  const played = useRef(new Set<string>());
 
   async function refreshGrid(current: Track) {
-    setBusy("AI picking 9 next songs…");
+    setBusy("picking 9 next songs…");
     try {
       const res = await fetch("/api/ai/suggest", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          current: `${current.title} - ${current.artist}`,
+          current: `id:${current.id}`,
+          exclude: [...played.current],
           languages: getSelectedLanguageLabels(),
           songSource: getSongSource(),
         }),
       });
-      if (!res.ok) throw new Error("suggest failed - is ANTHROPIC_API_KEY set?");
+      if (!res.ok) throw new Error("couldn't reach the library - try again in a moment");
       const { suggestions } = (await res.json()) as {
-        suggestions: { query: string; tag: Suggestion["tag"] }[];
+        suggestions: { query: string; tag: Suggestion["tag"]; track?: Track }[];
       };
-      const found = await Promise.all(
-        suggestions.map(async (s) => {
-          const r = await searchTracks(s.query).catch(() => []);
-          return r[0] ? { track: r[0], tag: s.tag } : null;
-        })
-      );
-      const tiles = found.filter((s): s is Suggestion => !!s).slice(0, 9);
+      const tiles = (await resolvePicks(suggestions))
+        .map((f): Suggestion => ({ track: f.track, tag: f.pick.tag }))
+        .slice(0, 9);
       setGrid(tiles);
       setBusy("");
       // preload every tile's audio in the background so taps are instant;
@@ -63,6 +62,7 @@ export default function GridPage() {
   }
 
   async function startWith(t: Track) {
+    played.current = new Set([t.id]);
     mix.setQueue([t]);
     // user drives via the grid; quantize to 2 bars so taps drop on-beat fast
     await mix.start({ clipLen: 0, useAi: false, quantize: true, quantizeBeats: 8 });
@@ -70,19 +70,19 @@ export default function GridPage() {
   }
 
   async function tap(s: Suggestion) {
-    mix.setQueue((q) => [...q, s.track]);
-    await mix.transitionTo(s.track);
+    played.current.add(s.track.id);
+    await mix.playNow(s.track);
     refreshGrid(s.track);
   }
 
   return (
-    <main className="mx-auto max-w-3xl p-6 space-y-6">
+    <main className="mx-auto w-full max-w-3xl p-6 space-y-6">
       <TransitionRating hop={mix.lastHop} onRate={mix.rateHop} />
       <header>
         <h1 className="text-2xl font-bold">9-Grid Next Song</h1>
         <p className="text-sm text-zinc-400">
           One song plays; nine doors out. Tap a tile to transition into it,
-          green = safe, amber = energy shift, pink = wildcard.
+          green = safe, amber = energy shift, blue = wildcard.
         </p>
       </header>
 

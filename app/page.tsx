@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import type { Track } from "@/lib/types";
-import { getEngine, loadTrack, searchTracks, takePendingPlay } from "@/lib/client/dj";
+import { getEngine, leaveIfSignedOut, loadTrack, planTracks, resolvePicks, takePendingPlay } from "@/lib/client/dj";
 import { useAutoMix } from "@/lib/client/useAutoMix";
 import { MIN_PLAY_RANGE, useMinPlaySec } from "@/lib/client/playerPrefs";
 import { getSelectedLanguages, useLanguagePrefs } from "@/lib/client/langPrefs";
@@ -171,9 +171,10 @@ function QueueRow({
           touchAction: "pan-y",
         }}
         onTouchStart={(e) => {
+          swipedRef.current = false;
+          if (isNow) return; // the song playing can't be removed
           const t = e.touches[0];
           touch.current = { x: t.clientX, y: t.clientY, swiping: false };
-          swipedRef.current = false;
         }}
         onTouchMove={(e) => {
           const s = touch.current;
@@ -209,11 +210,27 @@ function QueueRow({
           <Cover src={thumbnail} lazy className="h-8 w-8 rounded" />
           <span className="truncate">{title}</span>
         </span>
-        <span
-          className="cursor-grab select-none text-zinc-600 active:cursor-grabbing"
-          title="Drag to reorder"
-        >
-          ⠿
+        <span className="flex shrink-0 items-center gap-1">
+          {/* swiping is touch-only - a mouse needs something to click */}
+          {!isNow && (
+            <button
+              onClick={(e) => {
+                e.stopPropagation();
+                onDelete();
+              }}
+              aria-label={`Remove ${title} from the queue`}
+              title="Remove"
+              className="px-1.5 text-zinc-600 transition hover:text-red-400"
+            >
+              ✕
+            </button>
+          )}
+          <span
+            className="cursor-grab select-none text-zinc-600 active:cursor-grabbing"
+            title="Drag to reorder"
+          >
+            ⠿
+          </span>
         </span>
       </div>
     </li>
@@ -224,6 +241,8 @@ export default function HomePage() {
   const mix = useAutoMix();
   const [prompt, setPrompt] = useState("");
   const [busy, setBusy] = useState("");
+  // why the last request didn't start a set; stays until the next try
+  const [notice, setNotice] = useState("");
   const [grid, setGrid] = useState<Suggestion[]>([]);
   const [holding, setHolding] = useState(false);
   const [queueOpen, setQueueOpen] = useState(false);
@@ -379,33 +398,34 @@ export default function HomePage() {
     }
   }
 
+  const gridFor = useRef("");
   async function refreshGrid(current: Track) {
+    gridFor.current = current.id;
     try {
       const res = await fetch("/api/ai/suggest", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          current: `${current.title} - ${current.artist}`,
+          current: `id:${current.id}`,
           languages: getSelectedLanguages(),
           songSource: getSongSource(),
           vibes: vibesRef.current,
           ...listenerHistory(),
-          exclude: mix.queue.slice(-150).map((t) => t.id),
+          // through the ref: this also runs from onHop, whose closure is from
+          // the render that started the set
+          exclude: mixRef.current.queue.slice(-150).map((t) => t.id),
         }),
       });
       if (!res.ok) return;
       const { suggestions } = (await res.json()) as {
-        suggestions: { query: string; tag: Suggestion["tag"] }[];
+        suggestions: { query: string; tag: Suggestion["tag"]; track?: Track }[];
       };
-      const found = await Promise.all(
-        suggestions.map(async (s) => {
-          const r = await searchTracks(s.query).catch(() => []);
-          return r[0] ? { track: r[0], tag: s.tag } : null;
-        })
-      );
+      const found = await resolvePicks(suggestions);
+      // a newer song's grid was asked for meanwhile - let that one win
+      if (gridFor.current !== current.id) return;
       // enforce the 5 safe / 3 shift / 1 wild spread even if the model drifts,
       // backfilling from whatever is left when a bucket comes up short
-      const ok = found.filter((s): s is Suggestion => !!s);
+      const ok = found.map((f): Suggestion => ({ track: f.track, tag: f.pick.tag }));
       const bucket = (tag: Suggestion["tag"], n: number) =>
         ok.filter((s) => s.tag === tag).slice(0, n);
       const picked = [...bucket("safe", 5), ...bucket("shift", 3), ...bucket("wild", 1)];
@@ -424,10 +444,14 @@ export default function HomePage() {
     }
   }
 
+  // one vibe at a time: a second tap while the first loads would start two sets
+  const building = useRef(false);
   async function buildVibe(text: string) {
-    if (!text.trim()) return;
+    if (!text.trim() || building.current) return;
+    building.current = true;
     setPrompt(text);
-    setBusy("AI is reading the vibe…");
+    setNotice("");
+    setBusy("reading the vibe…");
     try {
       const res = await fetch("/api/ai/intent", {
         method: "POST",
@@ -441,17 +465,11 @@ export default function HomePage() {
           exclude: mix.running ? mix.queue.slice(-150).map((t) => t.id) : [],
         }),
       });
-      if (!res.ok) throw new Error("intent failed - is ANTHROPIC_API_KEY set?");
-      const plan = (await res.json()) as { queries: string[]; vibes?: string[] };
+      leaveIfSignedOut(res);
+      if (!res.ok) throw new Error("couldn't reach the library - try again in a moment");
+      const plan = (await res.json()) as { queries: string[]; tracks?: Track[]; vibes?: string[] };
       setBusy("finding the songs…");
-      const found = await Promise.all(
-        plan.queries.map((q) =>
-          searchTracks(q)
-            .then((r) => r[0] ?? null)
-            .catch(() => null)
-        )
-      );
-      const tracks = found.filter((t): t is Track => !!t);
+      const tracks = await planTracks(plan);
       if (!tracks.length) throw new Error("no songs found - try another vibe");
       setBusy("");
       setHomeView(false);
@@ -464,7 +482,10 @@ export default function HomePage() {
         await startSet(tracks, vibesRef.current);
       }
     } catch (e) {
-      setBusy(e instanceof Error ? e.message : "failed");
+      setNotice(e instanceof Error ? e.message : "something went wrong - try again");
+    } finally {
+      setBusy("");
+      building.current = false;
     }
   }
 
@@ -489,7 +510,7 @@ export default function HomePage() {
   useEffect(() => {
     const id = setTimeout(() => {
       const track = takePendingPlay();
-      if (track) startSet([track]).catch((e) => setBusy(e instanceof Error ? e.message : "failed"));
+      if (track) startSet([track]).catch(() => setNotice("couldn't start that song - try again"));
     }, 0);
     return () => clearTimeout(id);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -498,15 +519,14 @@ export default function HomePage() {
     if (pendingTile) return; // one transition at a time
     setPendingTile(s.track.id);
     try {
-      mix.setQueue((q) => [...q, s.track]);
-      await mix.transitionTo(s.track);
-      refreshGrid(s.track);
+      await mix.playNow(s.track); // onHop redraws the grid
     } finally {
       setPendingTile(null);
     }
   }
 
-  const upNext = mix.queue[(mix.nowIdx + 1) % Math.max(1, mix.queue.length)];
+  // endless: past the last row comes the refill, not the first song again
+  const upNext = mix.queue[mix.nowIdx + 1];
   const duration = mix.now?.analysis.duration ?? 0;
 
   // the hero already carries the big center logo - the corner one only shows
@@ -656,7 +676,8 @@ export default function HomePage() {
             </h1>
             <p className="mt-2 max-w-md text-sm text-zinc-400">
               Tell it a vibe. It plays only the famous parts, transitions like
-              a DJ, and never stops. Tap space to keep a song going.
+              a DJ, and never stops.{" "}
+              <span className="hidden pointer-fine:inline">Tap space to pause, hold it to drop.</span>
             </p>
           </div>
           <div className="flex w-full max-w-xl gap-2">
@@ -682,7 +703,8 @@ export default function HomePage() {
                 <button
                   key={c}
                   onClick={() => buildVibe(c)}
-                  className={`${PILL} px-4 py-1.5 text-sm`}
+                  disabled={!!busy}
+                  className={`${PILL} px-4 py-1.5 text-sm disabled:opacity-50`}
                 >
                   {c}
                 </button>
@@ -698,13 +720,19 @@ export default function HomePage() {
               <ShuffleIcon size={14} /> Shuffle suggestions
             </button>
           </div>
-          {busy && <p className="animate-pulse text-sm text-amber-400">{busy}</p>}
+          {busy ? (
+            <p className="animate-pulse text-sm text-amber-400">{busy}</p>
+          ) : (
+            (notice || mix.status) && (
+              <p role="status" className="text-sm text-amber-400">{notice || mix.status}</p>
+            )
+          )}
     </div>
   );
 
   if (!mix.running) {
     return (
-      <main className="mx-auto max-w-3xl px-6 pb-6 pt-16">
+      <main className="mx-auto w-full max-w-3xl px-6 pb-6 pt-16">
         {cornerNav}
         {hero}
       </main>
@@ -715,7 +743,9 @@ export default function HomePage() {
   // shrinks to fit above the dock via flexbox, and the 9-grid fills whatever
   // space is left via a real grid-template (pure CSS, reflows on any resize).
   return (
-    <div className="fixed inset-0 flex flex-col overflow-hidden">
+    <main className="fixed inset-0 flex flex-col overflow-hidden">
+      {/* the hero brings its own heading */}
+      {!homeView && <h1 className="sr-only">Everplay player</h1>}
       <TransitionRating hop={mix.lastHop} onRate={mix.rateHop} />
       {cornerNav}
 
@@ -765,7 +795,7 @@ export default function HomePage() {
               ))}
             </div>
           ) : (
-            <p className="text-sm text-zinc-600">
+            <p className="text-sm text-zinc-400">
               suggestions load after the first song…
             </p>
           )}
@@ -786,7 +816,7 @@ export default function HomePage() {
                 onSeek={(sec) => mix.seekTo(sec)}
               />
             )}
-            <div className="flex justify-between text-[10px] tabular-nums text-zinc-500">
+            <div className="flex justify-between text-xs tabular-nums text-zinc-400">
               <span>{fmt(mix.position)}</span>
               {mix.interestUntil > mix.position && (
                 <span className="text-emerald-400">
@@ -852,7 +882,7 @@ export default function HomePage() {
                 <span className="block truncate text-sm font-semibold">
                   {mix.now?.meta.title ?? "…"}
                 </span>
-                <span className="block truncate text-xs text-zinc-500">
+                <span className="block truncate text-xs text-zinc-400">
                   {mix.now?.meta.artist}
                 </span>
               </span>
@@ -920,9 +950,7 @@ export default function HomePage() {
                         mix.moveInQueue(dragFrom.current, i);
                       dragFrom.current = null;
                     }}
-                    onDelete={() =>
-                      mix.setQueue((q) => q.filter((_, j) => j !== i))
-                    }
+                    onDelete={() => mix.removeAt(i)}
                   />
                 ))}
               </ul>
@@ -949,6 +977,6 @@ export default function HomePage() {
           </button>
         </div>
       </div>
-    </div>
+    </main>
   );
 }

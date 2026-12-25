@@ -89,11 +89,10 @@ export default function BridgePage() {
       setPrompt(decodeURIComponent(res.headers.get("X-Bridge-Prompt") ?? ""));
       bridge = await getEngine().decode(await res.arrayBuffer());
       bridgeBuf.current = bridge;
-    } catch (e) {
+    } catch {
       // LOUD failure - the user must know no bridge was generated
       setFallback(
-        `NO BRIDGE GENERATED: ${e instanceof Error ? e.message : "unknown error"}. ` +
-          `Playing a plain crossfade instead.`
+        "Couldn't compose a bridge right now, so this is a plain crossfade instead."
       );
       setStatus("");
       transitionToB(3);
@@ -142,13 +141,12 @@ export default function BridgePage() {
   const nowMeta = phase === "B" ? b?.meta : phase === "A" ? a?.meta : null;
 
   return (
-    <main className="mx-auto max-w-3xl p-6 space-y-6">
+    <main className="mx-auto w-full max-w-3xl p-6 space-y-6">
       <header>
         <h1 className="text-2xl font-bold">Generated Bridge</h1>
         <p className="text-sm text-zinc-400">
           Claude writes the brief, MusicGen composes a ~10s bridge that starts
           in song A&apos;s world and ends in song B&apos;s. It generates while A plays.
-          Needs <code>REPLICATE_API_TOKEN</code>.
         </p>
       </header>
 

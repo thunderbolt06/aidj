@@ -24,7 +24,8 @@ export async function POST(req: NextRequest) {
     await recordEvents(events);
   } catch (e) {
     console.error("events:", e instanceof Error ? e.message : e);
-    return NextResponse.json({ ok: false }, { status: 503 });
+    // not the listener's problem, and there is nothing they could retry
+    return NextResponse.json({ ok: false, stored: 0 });
   }
   return NextResponse.json({ ok: true, stored: events.length });
 }

@@ -29,22 +29,22 @@ export const COMPARISONS: Comparison[] = [
     slug: "spotify",
     name: "Spotify",
     kind: "Streaming service",
-    title: "Everplay vs Spotify: crossfade, AI DJ and real transitions",
+    title: "Everplay vs Spotify: Mix, AI DJ and planned transitions",
     description:
-      "Spotify has a vast catalogue, crossfade and an AI DJ with voice commentary. Everplay plans beat-matched DJ transitions. How they differ and who each is for.",
+      "Spotify has a vast catalogue, an AI DJ and Mix, which lets you edit transitions. Everplay plans the whole set from a vibe. How they differ and who each is for.",
     summary:
       "Spotify is a streaming service built around an enormous catalogue and personalised recommendation. Everplay is a listening mode built around the mix: every song is analysed ahead of time so each transition is planned to the beat.",
     rows: [
       { label: "What it is", us: "An endless, DJ-style set built from famous parts", them: "A full-catalogue streaming service with playlists and recommendations" },
-      { label: "Transitions", us: "Ten beat-locked styles, chosen per pair of songs", them: "Crossfade with an adjustable length, and some blended transitions in selected playlists" },
-      { label: "Tempo and key awareness", us: "Tempo, key and cue points stored for every song and used by the planner", them: "Not exposed to the listener as a control" },
+      { label: "Transitions", us: "Fifteen beat-locked styles, chosen for you per pair of songs", them: "Crossfade, plus Mix: Premium users can add and customise transitions in their playlists" },
+      { label: "Tempo and key awareness", us: "Tempo, key and cue points stored for every song and used by the planner", them: "Mix shows the key and BPM of each song, so you can order a playlist yourself" },
       { label: "Spoken host", us: "MC Fable writes banter and answers your voice", them: "An AI DJ with spoken commentary, where available" },
       { label: "How you start", us: "Say a vibe, or tap a chip", them: "Pick a playlist, a mix or the DJ feature" },
       { label: "Catalogue", us: "A curated, pre-analysed library", them: "Tens of millions of tracks" },
       { label: "Offline and device support", us: "Browser first, with a mobile app in progress", them: "Apps on nearly every device, with offline listening on paid plans" },
     ],
     theyWin: ["Catalogue size, by a wide margin", "Apps on every device, offline listening, social features", "Personalised discovery from years of your listening"],
-    weWin: ["Transitions planned to the beat, the key and the phrase", "Hook-first playback and an endless set with no queue-building", "Vibes in Hindi and Punjabi that are native, not translated"],
+    weWin: ["Transitions planned for you, with no playlist to build or edit", "Hook-first playback and an endless set with no queue-building", "Vibes in Hindi and Punjabi that are native, not translated"],
     verdict:
       "Use Spotify as your library and for discovery. Use Everplay when you want the music to move like a DJ set: parties, drives, workouts, or anywhere you want a mix that never stops without touching your phone.",
   },
@@ -54,12 +54,12 @@ export const COMPARISONS: Comparison[] = [
     kind: "Streaming service",
     title: "Everplay vs Apple Music: AutoMix and planned DJ transitions",
     description:
-      "Apple Music offers crossfade and AutoMix. Everplay adds a planner that picks from ten DJ transitions per song pair. A fair look at both.",
+      "Apple Music offers crossfade and AutoMix. Everplay adds a planner that picks from fifteen DJ transitions per song pair. A fair look at both.",
     summary:
       "Apple Music has a large catalogue and a feature, AutoMix, that blends songs in a continuous mix. Everplay goes a step further into DJ territory, choosing different transition styles per pair and building sets from vibes.",
     rows: [
       { label: "What it is", us: "An endless, DJ-style set built from famous parts", them: "A full-catalogue streaming service" },
-      { label: "Automatic mixing", us: "Planner chooses among ten styles per pair; shows its reasoning", them: "AutoMix blends songs in a continuous mix, alongside a crossfade setting" },
+      { label: "Automatic mixing", us: "Planner chooses among fifteen styles per pair; Auto-DJ mode shows its reasoning", them: "AutoMix picks a transition to suit the music and is on by default, alongside a crossfade setting" },
       { label: "Famous-part playback", us: "Core mode: the hook of each song, then hop", them: "Not a mode" },
       { label: "Set building", us: "From a vibe in words or by voice", them: "From playlists, stations and search" },
       { label: "Spoken host", us: "Yes, with talk-back", them: "Radio shows with human hosts" },
@@ -90,7 +90,7 @@ export const COMPARISONS: Comparison[] = [
       { label: "Hardware", us: "Phone or browser", them: "Supports DJ controllers" },
     ],
     theyWin: ["Total manual control and the feel of real decks", "Controller support for live performance", "Use your own files and a wide set of tools"],
-    weWin: ["Nothing to learn, nothing to import", "Sets that build and refill themselves", "Sing-along, reels and sharing built in"],
+    weWin: ["Nothing to learn, nothing to import", "Sets that build and refill themselves", "Sing-along, a reels feed and video export built in"],
     verdict:
       "If you want to DJ, get djay Pro. If you want a DJ, open Everplay. The two even work together: use Everplay to find out what transitions you like, then try them by hand.",
   },
@@ -98,15 +98,15 @@ export const COMPARISONS: Comparison[] = [
     slug: "virtualdj",
     name: "VirtualDJ",
     kind: "DJ software",
-    title: "Everplay vs VirtualDJ: automix compared with an AI-planned set",
+    title: "Everplay vs VirtualDJ: automix or an AI-planned set",
     description:
-      "VirtualDJ is long-running DJ software with automix and stems. Everplay is a browser-first automatic DJ with vibes and talking host. See the differences.",
+      "VirtualDJ is long-running DJ software with automix and stems. Everplay is a browser-first automatic DJ with vibes and a talking host. See the differences.",
     summary:
-      "VirtualDJ is mature desktop DJ software with automix, effects and stems. Everplay trades that depth for a zero-learning-curve experience that lives in the browser and on your phone.",
+      "VirtualDJ is mature desktop DJ software with automix, effects and stems. Everplay trades that depth for a zero-learning-curve experience that lives in the browser, on a computer or a phone.",
     rows: [
       { label: "Who it is for", us: "Anyone who wants a mix without mixing", them: "DJs from hobbyists to working professionals" },
-      { label: "Automatic mixing", us: "Planner picks from ten styles per pair", them: "Automix with configurable transitions, alongside manual mixing" },
-      { label: "Platform", us: "Browser and mobile", them: "Desktop software for Windows and macOS" },
+      { label: "Automatic mixing", us: "Planner picks from fifteen styles per pair", them: "Automix with configurable transitions, alongside manual mixing" },
+      { label: "Platform", us: "Browser, on a computer or phone; mobile app in progress", them: "Desktop software for Windows and macOS" },
       { label: "Song source", us: "Built-in library", them: "Your files and supported streaming services" },
       { label: "Effects and control", us: "FX pads and gestures", them: "Deep effects, sampler, scripting, controller mappings" },
       { label: "Set building", us: "From vibes and voice", them: "From your own crates and playlists" },

@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { Track } from "@/lib/types";
 import { playOnHome, searchTracks } from "@/lib/client/dj";
+import { getSongSource, SONG_SOURCES } from "@/lib/client/sourcePrefs";
 import { PlayIcon } from "@/components/icons";
 import { Cover } from "@/components/Cover";
 
@@ -14,6 +15,7 @@ interface Stats {
   hours: number;
   genres: { name: string; count: number }[];
   licenses: { name: string; count: number }[];
+  sources: { open: number; commercial: number };
 }
 
 /**
@@ -33,7 +35,7 @@ export default function LibraryPage() {
   }
 
   useEffect(() => {
-    fetch("/api/library")
+    fetch(`/api/library?src=${getSongSource()}`)
       .then(async (r) => (r.ok ? setStats(await r.json()) : setError((await r.json()).error)))
       .catch(() => setError("library unavailable"));
   }, []);
@@ -52,7 +54,7 @@ export default function LibraryPage() {
   }, [q]);
 
   return (
-    <main className="mx-auto max-w-3xl space-y-6 p-6">
+    <main className="mx-auto w-full max-w-3xl space-y-6 p-6">
       <header>
         <h1 className="text-2xl font-bold">Library</h1>
         <p className="text-sm text-zinc-400">
@@ -77,6 +79,14 @@ export default function LibraryPage() {
             </div>
           ))}
         </div>
+      )}
+
+      {stats && stats.songs < stats.sources.open + stats.sources.commercial && (
+        <p className="text-xs text-zinc-500">
+          {`Showing ${stats.songs} of ${stats.sources.open + stats.sources.commercial} songs: your song library is set to “${
+            SONG_SOURCES.find((x) => x.code === getSongSource())?.label
+          }”. Change it in the player’s settings.`}
+        </p>
       )}
 
       <input

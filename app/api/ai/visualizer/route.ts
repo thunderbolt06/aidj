@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import Anthropic from "@anthropic-ai/sdk";
-import { extractJson } from "@/lib/server/extractJson";
+import { askJson, badRequest, readBody } from "@/lib/server/llm";
 
 export const dynamic = "force-dynamic";
 
@@ -62,35 +61,75 @@ when the prompt has no strong color cue.
 Respond with ONLY JSON:
 {"mode":"template"|"shader","templateId":"<id, when mode=template>","fragment":"<glsl, when mode=shader>","name":"<short name when shader>","params":{...},"reasoning":"one fun sentence"}`;
 
-export async function POST(req: NextRequest) {
-  const body = await req.json();
-  const client = new Anthropic();
+interface Body {
+  prompt?: string;
+  /** {title, artist, bpm, keyName, camelot} */
+  track?: { bpm?: number; camelot?: string | null } | null;
+  /** {energy, phase} when an arc set is running */
+  arc?: { energy?: number } | null;
+  /** [{id, name, blurb, kind}] */
+  templates?: { id: string; name: string; blurb?: string }[];
+}
 
-  let text = "{}";
+/** What people ask to see -> the built-in template closest to it, and its colour. */
+const LOOKS: { words: RegExp; id: string; hue?: number }[] = [
+  { words: /space|star|galax|cosmic|warp|universe|night sky/i, id: "starfield", hue: 240 },
+  { words: /retro|80s|neon|synth|city|drive|sunset|arcade|vapor/i, id: "synthwave", hue: 310 },
+  { words: /ocean|sea|water|aurora|calm|chill|dream|wave|sky|rain/i, id: "aurora", hue: 190 },
+  { words: /psychedel|trip|70s|lava|liquid|plasma|acid/i, id: "plasma", hue: 30 },
+  { words: /tunnel|kaleid|techno|rave|club|hypno/i, id: "tunnel", hue: 280 },
+  { words: /fractal|nebula|smoke|milkdrop|cloud|mystic/i, id: "nebula", hue: 265 },
+  { words: /fire|spark|explo|firework|confetti|burst|party/i, id: "particles", hue: 20 },
+  { words: /line|minimal|scope|laser|simple|clean/i, id: "scope", hue: 140 },
+  { words: /ball|bounc|step|stair|fun|cute|game/i, id: "stairs", hue: 45 },
+  { words: /bead|string|groov|funk/i, id: "beads", hue: 330 },
+];
+const COLOURS: Record<string, number> = {
+  red: 0, orange: 28, gold: 45, yellow: 52, green: 130, teal: 175, cyan: 190, blue: 220, purple: 275, violet: 270, pink: 330,
+};
+
+/** Theme a built-in template from the words, the key and the tempo. */
+function plainDirective({ prompt = "", track, arc, templates = [] }: Body) {
+  const have = new Set(templates.map((t) => t.id));
+  const look = LOOKS.find((l) => l.words.test(prompt) && have.has(l.id));
+  const named = templates.find((t) => prompt.toLowerCase().includes(t.name.toLowerCase()));
+  const keyNo = parseInt(track?.camelot ?? "", 10);
+  const colour = Object.keys(COLOURS).find((c) => new RegExp(`\\b${c}\\b`, "i").test(prompt));
+  const energy = arc?.energy ?? Math.max(0, Math.min(1, ((track?.bpm ?? 115) - 75) / 80));
+  const choices = templates.length ? templates : [{ id: "radial", name: "Radial" }];
+  const id = named?.id ?? look?.id ?? choices[(keyNo || 0) % choices.length].id;
+  return {
+    mode: "template",
+    templateId: id,
+    params: {
+      hue: colour ? COLOURS[colour] : (look?.hue ?? (Number.isFinite(keyNo) ? keyNo * 30 : 190)) % 360,
+      hueRange: 60 + Math.round(energy * 80),
+      intensity: +(0.7 + energy * 0.8).toFixed(2),
+      speed: +(0.6 + energy * 0.8).toFixed(2),
+      complexity: 0.6,
+      glow: +(0.8 - energy * 0.3).toFixed(2),
+    },
+    reasoning: look || named ? "Matched to your words, coloured to the song." : "Coloured by the song's key, paced by its tempo.",
+  };
+}
+
+export async function POST(req: NextRequest) {
+  const body = await readBody<Body>(req);
+  if (!body) return badRequest();
   try {
-    const msg = await client.messages.create({
-      model: "claude-haiku-4-5",
-      max_tokens: 1600,
+    const directive = await askJson<Record<string, unknown>>({
       system: SYSTEM,
-      messages: [
-        {
-          role: "user",
-          content: JSON.stringify({
-            prompt: body.prompt || "(no prompt - match the song's mood)",
-            track: body.track, // {title, artist, bpm, keyName, camelot}
-            arc: body.arc, // {energy, phase} when an arc set is running
-            templates: body.templates, // [{id, name, blurb, kind}]
-          }),
-        },
-      ],
+      maxTokens: 1600,
+      timeoutMs: 30_000,
+      user: JSON.stringify({
+        prompt: body.prompt || "(no prompt - match the song's mood)",
+        track: body.track,
+        arc: body.arc,
+        templates: body.templates,
+      }),
     });
-    text = msg.content[0]?.type === "text" ? msg.content[0].text : "{}";
-    const directive = extractJson<Record<string, unknown>>(text);
     return NextResponse.json(directive);
-  } catch (e) {
-    return NextResponse.json(
-      { error: e instanceof Error ? e.message : "visual director failed", raw: text },
-      { status: 502 }
-    );
+  } catch {
+    return NextResponse.json(plainDirective(body));
   }
 }

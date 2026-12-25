@@ -147,6 +147,22 @@ export function sliceAudioBuffer(
   return out;
 }
 
+/** A stretch of a song as speech recognition wants it: 16 kHz mono WAV (about 32 KB a second). */
+export async function renderSpeechSlice(
+  buffer: AudioBuffer,
+  from: number,
+  seconds: number
+): Promise<Blob> {
+  const RATE = 16_000;
+  const dur = Math.max(0.1, Math.min(seconds, buffer.duration - from));
+  const ctx = new OfflineAudioContext(1, Math.ceil(dur * RATE), RATE);
+  const src = ctx.createBufferSource();
+  src.buffer = buffer;
+  src.connect(ctx.destination);
+  src.start(0, from, dur);
+  return audioBufferToWav(await ctx.startRendering());
+}
+
 /** PCM16 WAV encoder. */
 export function audioBufferToWav(buffer: AudioBuffer): Blob {
   const numCh = Math.min(buffer.numberOfChannels, 2);

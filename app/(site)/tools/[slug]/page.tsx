@@ -2,12 +2,13 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { TOOLS, getTool } from "@/lib/site/tools";
-import { SITE_URL } from "@/lib/site/config";
+import { SITE_URL, nextItems } from "@/lib/site/config";
 import { ToolFor, TOOL_SLUGS } from "@/components/site/tools/registry";
 import { PageHero } from "@/components/site/PageHero";
 import { Reveal } from "@/components/site/Reveal";
 import { JsonLd } from "@/components/site/JsonLd";
 import { CtaBand } from "@/components/site/CtaBand";
+import { pageMeta } from "@/lib/site/meta";
 
 export function generateStaticParams() {
   return TOOLS.map((t) => ({ slug: t.slug }));
@@ -16,13 +17,13 @@ export function generateStaticParams() {
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
   const t = getTool((await params).slug);
   if (!t) return {};
-  return { title: t.title, description: t.description, alternates: { canonical: `/tools/${t.slug}` } };
+  return pageMeta({ title: t.title, description: t.description, path: `/tools/${t.slug}`, ownImage: true });
 }
 
 export default async function ToolPage({ params }: { params: Promise<{ slug: string }> }) {
   const t = getTool((await params).slug);
   if (!t || !TOOL_SLUGS.includes(t.slug)) notFound();
-  const others = TOOLS.filter((x) => x.slug !== t.slug).slice(0, 3);
+  const others = nextItems(TOOLS, t.slug, 3);
 
   return (
     <>

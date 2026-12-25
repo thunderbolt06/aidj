@@ -93,6 +93,8 @@ export interface ListenerRow {
 
 export interface Overview {
   generatedAt: number;
+  /** false when the event store could not be reached: the listening numbers are unknown, not zero */
+  listeningAvailable: boolean;
   /** month of the playlist harvest */
   harvest: string | null;
   days: number | null;
@@ -298,12 +300,20 @@ function issuesFor(row: Omit<VibeRow, "issues" | "status">): Issue[] {
   return out;
 }
 
+/** The events, or null when the store is down - half the page doesn't need them. */
+const eventsOrNull = (since: number) =>
+  readEvents(since).catch((e) => {
+    console.error("stats:", e instanceof Error ? e.message : e);
+    return null;
+  });
+
 async function load(days: number | null) {
   const since = days ? Date.now() - days * DAY : 0;
-  const [cat, index, events] = await Promise.all([loadCatalog(), loadVibeIndex(), readEvents(since)]);
+  const [cat, index, read] = await Promise.all([loadCatalog(), loadVibeIndex(), eventsOrNull(since)]);
+  const events = read ?? [];
   const plays = events.filter((e): e is PlayEvent => e.type === "play");
   const sets = events.filter((e): e is Extract<ListenEvent, { type: "set" }> => e.type === "set");
-  return { cat, index, events, plays, sets };
+  return { cat, index, events, plays, sets, listeningAvailable: !!read };
 }
 
 const mainVibe = (e: { vibes: string[] }) => e.vibes[0] || NO_VIBE;
@@ -434,11 +444,11 @@ function vibeRows(
 }
 
 export async function overview(days: number | null): Promise<Overview> {
-  const { cat, index, events, plays, sets } = await load(days);
+  const { cat, index, events, plays, sets, listeningAvailable } = await load(days);
   const now = Date.now();
   const firstSeen = new Map<string, number>();
   // "new this week" needs everyone's first visit, not the window's
-  for (const e of days ? await readEvents(0) : events)
+  for (const e of days && listeningAvailable ? ((await eventsOrNull(0)) ?? events) : events)
     if (e.listener && !firstSeen.has(e.listener)) firstSeen.set(e.listener, e.at);
 
   const songs = cat.tracks.filter((r) => r.kind === "song").length;
@@ -522,6 +532,7 @@ export async function overview(days: number | null): Promise<Overview> {
 
   return {
     generatedAt: now,
+    listeningAvailable,
     harvest: index?.month ?? null,
     days,
     totals: {

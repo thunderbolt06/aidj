@@ -19,7 +19,7 @@ export default function MusicVideoPage() {
   const [started, setStarted] = useState(false);
 
   return (
-    <main className="mx-auto max-w-4xl space-y-5 p-6">
+    <main className="mx-auto w-full max-w-4xl space-y-5 p-6">
       <TransitionRating hop={mix.lastHop} onRate={mix.rateHop} />
       <header>
         <h1 className="text-2xl font-bold">
@@ -52,8 +52,10 @@ export default function MusicVideoPage() {
                 {i + 1}. {t.title}
               </span>
               <button
-                onClick={() => mix.setQueue((q) => q.filter((_, j) => j !== i))}
-                className="shrink-0 text-zinc-500 hover:text-red-400"
+                onClick={() => mix.removeAt(i)}
+                disabled={mix.running && i === mix.nowIdx}
+                aria-label={`Remove ${t.title}`}
+                className="shrink-0 text-zinc-500 hover:text-red-400 disabled:invisible"
               >
                 ✕
               </button>

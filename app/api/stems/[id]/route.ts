@@ -23,11 +23,12 @@ export async function GET(
   { params }: { params: Promise<{ id: string }> }
 ) {
   const { id } = await params;
+  if (!/^[\w-]+$/.test(id)) return NextResponse.json({ error: "bad track id" }, { status: 400 });
   const stem = req.nextUrl.searchParams.get("stem") ?? "vocals";
   if (!["vocals", "instrumental"].includes(stem))
     return NextResponse.json({ error: "stem must be vocals|instrumental" }, { status: 400 });
   if (!process.env.REPLICATE_API_TOKEN)
-    return NextResponse.json({ error: "REPLICATE_API_TOKEN not set" }, { status: 503 });
+    return NextResponse.json({ error: "stem separation is not set up" }, { status: 503 });
 
   await mkdir(STEMS_DIR, { recursive: true });
   const cachePath = path.join(STEMS_DIR, `${id}-${stem}.mp3`);
@@ -39,64 +40,74 @@ export async function GET(
   }
 
   try {
-    const audio = await getAudioBytes(id);
-    const replicate = new Replicate();
-
-    // resolve latest version of the demucs model at call time
-    const model = (await replicate.models.get("ryan5453", "demucs")) as {
-      latest_version?: { id: string };
-    };
-    const version = model.latest_version?.id;
-    if (!version) throw new Error("could not resolve demucs version");
-
-    const output = (await replicate.run(
-      `ryan5453/demucs:${version}` as `${string}/${string}:${string}`,
-      {
-        input: {
-          audio: new Blob([new Uint8Array(audio)], { type: "audio/mpeg" }),
-          stem: "vocals", // two-stem mode: vocals + accompaniment
-          output_format: "mp3",
-        },
-      }
-    )) as Record<string, unknown>;
-
-    // demucs two-stem output: { vocals: url, no_vocals/other: url }
-    const pickUrl = (o: unknown): string | null => {
-      if (typeof o === "string") return o;
-      if (o && typeof (o as { url?: () => URL }).url === "function")
-        return (o as { url: () => URL }).url().toString();
-      return null;
-    };
-    // one demucs run yields BOTH stems - cache both so the sibling request
-    // (e.g. instrumental after vocals) is free
-    const instKey =
-      ["no_vocals", "accompaniment", "other", "instrumental"].find(
-        (k) => output[k]
-      ) ?? "no_vocals";
-    const urls = {
-      vocals: pickUrl(output["vocals"]),
-      instrumental: pickUrl(output[instKey]),
-    };
-    if (!urls[stem as "vocals" | "instrumental"])
-      throw new Error(`no ${stem} stem in output: ${Object.keys(output)}`);
-
-    let wanted: Buffer | null = null;
-    for (const [name, url] of Object.entries(urls)) {
-      if (!url) continue;
-      const res = await fetch(url);
-      if (!res.ok) continue;
-      const buf = Buffer.from(await res.arrayBuffer());
-      await writeFile(path.join(STEMS_DIR, `${id}-${name}.mp3`), buf);
-      if (name === stem) wanted = buf;
-    }
-    if (!wanted) throw new Error("stem download failed");
+    // the vocals and the instrumental of a song come out of ONE paid run: a
+    // request for the other half waits for the run already under way
+    const running = runs.get(id);
+    const run = running ?? separate(id).finally(() => runs.delete(id));
+    if (!running) runs.set(id, run);
+    const wanted = (await run)[stem as "vocals" | "instrumental"];
+    if (!wanted) throw new Error(`no ${stem} stem in the result`);
     return audioResponse(wanted);
   } catch (e) {
-    return NextResponse.json(
-      { error: e instanceof Error ? e.message : "stem separation failed" },
-      { status: 502 }
-    );
+    console.error("stems:", e instanceof Error ? e.message : e);
+    return NextResponse.json({ error: "stem separation is unavailable right now" }, { status: 502 });
   }
+}
+
+type Stems = { vocals?: Buffer; instrumental?: Buffer };
+const runs = new Map<string, Promise<Stems>>();
+
+/** One demucs run; both stems are cached. */
+async function separate(id: string): Promise<Stems> {
+  const audio = await getAudioBytes(id);
+  const replicate = new Replicate();
+
+  // resolve latest version of the demucs model at call time
+  const model = (await replicate.models.get("ryan5453", "demucs")) as {
+    latest_version?: { id: string };
+  };
+  const version = model.latest_version?.id;
+  if (!version) throw new Error("could not resolve demucs version");
+
+  const output = (await replicate.run(
+    `ryan5453/demucs:${version}` as `${string}/${string}:${string}`,
+    {
+      input: {
+        audio: new Blob([new Uint8Array(audio)], { type: "audio/mpeg" }),
+        stem: "vocals", // two-stem mode: vocals + accompaniment
+        output_format: "mp3",
+      },
+    }
+  )) as Record<string, unknown>;
+
+  // demucs two-stem output: { vocals: url, no_vocals/other: url }
+  const pickUrl = (o: unknown): string | null => {
+    if (typeof o === "string") return o;
+    if (o && typeof (o as { url?: () => URL }).url === "function")
+      return (o as { url: () => URL }).url().toString();
+    return null;
+  };
+  // one demucs run yields BOTH stems - cache both so the sibling request
+  // (e.g. instrumental after vocals) is free
+  const instKey =
+    ["no_vocals", "accompaniment", "other", "instrumental"].find(
+      (k) => output[k]
+    ) ?? "no_vocals";
+  const urls = {
+    vocals: pickUrl(output["vocals"]),
+    instrumental: pickUrl(output[instKey]),
+  };
+  const stems: Stems = {};
+  for (const name of ["vocals", "instrumental"] as const) {
+    const url = urls[name];
+    const res = url ? await fetch(url) : null;
+    if (!res?.ok) continue;
+    const buf = Buffer.from(await res.arrayBuffer());
+    stems[name] = buf;
+    // the cache only saves money next time - a full disk must not fail this one
+    await writeFile(path.join(STEMS_DIR, `${id}-${name}.mp3`), buf).catch(() => {});
+  }
+  return stems;
 }
 
 function audioResponse(buf: Buffer) {

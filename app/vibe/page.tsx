@@ -2,7 +2,7 @@
 
 import { useRef, useState } from "react";
 import type { Track } from "@/lib/types";
-import { searchTracks } from "@/lib/client/dj";
+import { planTracks } from "@/lib/client/dj";
 import { useAutoMix } from "@/lib/client/useAutoMix";
 import { getSelectedLanguageLabels } from "@/lib/client/langPrefs";
 import { getSongSource } from "@/lib/client/sourcePrefs";
@@ -16,6 +16,7 @@ interface VibePlan {
   energyArc: string;
   transitionStyleHint: string;
   queries: string[];
+  tracks?: Track[];
   vibes?: string[];
 }
 
@@ -41,7 +42,7 @@ export default function VibePage() {
 
   async function buildVibe(text: string) {
     if (!text.trim()) return;
-    setBusy("AI is reading the vibe…");
+    setBusy("reading the vibe…");
     try {
       const res = await fetch("/api/ai/intent", {
         method: "POST",
@@ -54,20 +55,14 @@ export default function VibePage() {
           ...listenerHistory(),
         }),
       });
-      if (!res.ok) throw new Error("intent failed - is ANTHROPIC_API_KEY set?");
+      if (!res.ok) throw new Error("couldn't reach the library - try again in a moment");
       const p: VibePlan = await res.json();
       setPlan(p);
       history.current.push(p.vibe);
 
       setBusy("finding the songs…");
-      const found = await Promise.all(
-        p.queries.map((q) =>
-          searchTracks(q)
-            .then((r) => r[0] ?? null)
-            .catch(() => null)
-        )
-      );
-      const tracks = found.filter((t): t is Track => !!t);
+      const tracks = await planTracks(p);
+      if (!tracks.length) throw new Error("couldn't find songs for that - try another vibe");
       const wasRunning = mix.running;
       mix.setQueue(tracks);
       setBusy("");
@@ -106,7 +101,7 @@ export default function VibePage() {
   }
 
   return (
-    <main className="mx-auto max-w-3xl p-6 space-y-6">
+    <main className="mx-auto w-full max-w-3xl p-6 space-y-6">
       <TransitionRating hop={mix.lastHop} onRate={mix.rateHop} />
       <header>
         <h1 className="text-2xl font-bold">Vibe Prompt</h1>

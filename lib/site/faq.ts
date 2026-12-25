@@ -13,7 +13,7 @@ export const FAQ = [
   },
   {
     q: "What transitions does it use?",
-    a: "Ten beat-locked styles: crossfade, bass swap, filter sweep, echo out, cut, loop roll, brake, riser, double drop and vocal handoff. A planner picks one per pair of songs and shows why.",
+    a: "Fifteen beat-locked styles, including crossfade, bass swap, filter sweep, echo out, loop roll, riser, double drop, backspin and vocal handoff. A planner picks one per pair of songs, and Auto-DJ mode shows why.",
   },
   {
     q: "Where do the songs come from?",
@@ -29,7 +29,7 @@ export const FAQ = [
   },
   {
     q: "Is it free?",
-    a: "The free tools on this site - tap tempo, BPM and key detector, Camelot wheel and more - are free and run in your browser. Access to the app itself is currently by sign-in.",
+    a: "The free tools on this site - tap tempo, BPM and key detector, Camelot wheel and more - are free and run in your browser. The app itself is private for now, so you need a password to sign in.",
   },
   {
     q: "Are my files uploaded when I use the free tools?",
@@ -37,6 +37,6 @@ export const FAQ = [
   },
   {
     q: "Can I make a video of a mix?",
-    a: "Yes. Export renders up to a minute of famous parts as a vertical video you can post to Reels or Shorts.",
+    a: "Yes. Export turns the famous parts of two or three songs into a vertical video of up to about 70 seconds, which you can post to Reels or Shorts.",
   },
 ];

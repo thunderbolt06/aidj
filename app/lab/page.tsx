@@ -4,7 +4,7 @@ const experiments = [
   {
     href: "/",
     title: "Compilation · Home",
-    desc: "The main deck: vibe prompt, clap-to-extend, hold-to-drop, 9-grid, reorderable queue.",
+    desc: "The main deck: vibe prompt, tap-to-skip, hold-to-drop, 9-grid, reorderable queue.",
     status: "home",
   },
   {
@@ -113,7 +113,7 @@ const experiments = [
 
 export default function FeaturesPage() {
   return (
-    <main className="mx-auto max-w-3xl p-6">
+    <main className="mx-auto w-full max-w-3xl p-6">
       <h1 className="flex items-center gap-2 text-3xl font-bold">
         <span className="text-cyan-400 [text-shadow:0_0_16px_rgba(34,211,238,0.8)]">∞</span>
         Ever<span className="text-cyan-400">play</span> Lab

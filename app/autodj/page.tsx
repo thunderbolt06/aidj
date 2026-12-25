@@ -58,7 +58,7 @@ export default function AutoDjPage() {
   }, [mix.running, tapToExtend]);
 
   return (
-    <main className="mx-auto max-w-3xl p-6 space-y-6">
+    <main className="mx-auto w-full max-w-3xl p-6 space-y-6">
       <TransitionRating hop={mix.lastHop} onRate={mix.rateHop} />
       <header>
         <h1 className="text-2xl font-bold">Auto-DJ</h1>
@@ -93,10 +93,10 @@ export default function AutoDjPage() {
                 </span>
               </span>
               <button
-                onClick={() =>
-                  mix.setQueue((q) => q.filter((_, j) => j !== i))
-                }
-                className="ml-2 text-zinc-500 hover:text-red-400"
+                onClick={() => mix.removeAt(i)}
+                disabled={mix.running && i === mix.nowIdx}
+                aria-label={`Remove ${t.title}`}
+                className="ml-2 text-zinc-500 hover:text-red-400 disabled:invisible"
               >
                 ✕
               </button>
@@ -163,7 +163,7 @@ export default function AutoDjPage() {
         </label>
         <label
           className="flex items-center gap-2 text-sm text-zinc-300"
-          title="Stem-aware acapella-in transitions (needs Replicate; pre-warms demucs vocals)"
+          title="Bring the next song in on its isolated vocal"
         >
           <input
             type="checkbox"

@@ -579,6 +579,8 @@ export default function StatsPage() {
 
   const t = data?.totals;
   const noListening = !!data && data.totals.plays === 0;
+  // unknown is not zero
+  const heard = (n: number) => (data?.listeningAvailable ? num(n) : "–");
   const endsTotal = data ? Object.values(data.ends).reduce((s, n) => s + n, 0) : 0;
 
   return (
@@ -610,11 +612,18 @@ export default function StatsPage() {
       {data && t && (
         <>
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
-            <Tile value={num(t.listeners)} label="listeners" sub={`${t.active7} this week · ${t.new7} new`} />
-            <Tile value={num(t.returning)} label="came back" sub="listened on 2+ days" />
-            <Tile value={num(t.sets)} label="sets" sub={`${num(t.songsPerSet, 1)} songs per set`} />
-            <Tile value={num(t.plays)} label="songs played" sub={t.hours >= 1 ? `${num(t.hours, 1)} hours heard` : `${Math.round(t.hours * 60)} minutes heard`} />
-            <Tile value={pct(t.skipRate)} label="skip rate" sub={`${pct(t.earlySkipRate)} within 20s`} />
+            {data.listeningAvailable && (
+              <>
+                <Tile value={num(t.listeners)} label="listeners" sub={`${t.active7} this week · ${t.new7} new`} />
+                <Tile value={num(t.returning)} label="came back" sub="listened on 2+ days" />
+                <Tile value={num(t.sets)} label="sets" sub={`${num(t.songsPerSet, 1)} songs per set`} />
+                <Tile value={num(t.plays)} label="songs played" sub={t.hours >= 1 ? `${num(t.hours, 1)} hours heard` : `${Math.round(t.hours * 60)} minutes heard`} />
+                <Tile value={pct(t.skipRate)} label="skip rate" sub={`${pct(t.earlySkipRate)} within 20s`} />
+              </>
+            )}
+            {!data.listeningAvailable && (
+              <Tile value={num(t.librarySongs)} label="songs in the library" sub={`${t.vibesWithData} vibes with playlists`} />
+            )}
             <Tile
               value={`${counts.critical + counts.warning}/${data.vibes.length}`}
               label="vibes need work"
@@ -624,8 +633,9 @@ export default function StatsPage() {
 
           {noListening && (
             <p className="rounded-lg border border-zinc-800 bg-zinc-900/60 p-3 text-sm text-zinc-400">
-              No listening logged in this window yet. Library columns are live now; listeners,
-              skips and abandoned sets fill in as people play sets.
+              {data.listeningAvailable
+                ? "No listening logged in this window yet. Library columns are live now; listeners, skips and abandoned sets fill in as people play sets."
+                : "Listening data is unavailable right now, so listeners, skips and transitions can't be shown. Everything about the library below is live."}
             </p>
           )}
 
@@ -665,7 +675,7 @@ export default function StatsPage() {
             </section>
           )}
 
-          {data.transitions && <Transitions t={data.transitions} />}
+          {data.listeningAvailable && <Transitions t={data.transitions} />}
 
           <section className="space-y-2">
             <div className="flex flex-wrap items-center gap-2">
@@ -731,9 +741,9 @@ export default function StatsPage() {
                         <td className="px-2 py-2 text-xs">
                           <YearSpan row={r} />
                         </td>
-                        <td className="px-2 py-2 text-right tabular-nums">{num(r.listening.listeners)}</td>
-                        <td className="px-2 py-2 text-right tabular-nums">{num(r.listening.sets)}</td>
-                        <td className="px-2 py-2 text-right tabular-nums">{num(r.listening.plays)}</td>
+                        <td className="px-2 py-2 text-right tabular-nums">{heard(r.listening.listeners)}</td>
+                        <td className="px-2 py-2 text-right tabular-nums">{heard(r.listening.sets)}</td>
+                        <td className="px-2 py-2 text-right tabular-nums">{heard(r.listening.plays)}</td>
                         <td className="px-2 py-2 text-xs">
                           <RateBar value={r.listening.skipRate} />
                         </td>

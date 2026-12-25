@@ -6,12 +6,13 @@ import { Reveal } from "@/components/site/Reveal";
 import { SpotlightGrid } from "@/components/site/SpotlightGrid";
 import { TransitionLab } from "@/components/site/TransitionLab";
 import { CtaBand } from "@/components/site/CtaBand";
+import { pageMeta } from "@/lib/site/meta";
 
-export const metadata: Metadata = {
-  title: "Features",
-  description: "Famous-part playback, ten AI-planned DJ transitions, vibe prompts, vocal handoff, karaoke, a talking DJ, reels and more.",
-  alternates: { canonical: "/features" },
-};
+export const metadata: Metadata = pageMeta({
+  title: "AI DJ features: automatic mixing, karaoke and more",
+  description: "Famous-part playback, fifteen AI-planned DJ transitions, vibe prompts, vocal handoff, karaoke, a talking DJ, reels and more.",
+  path: "/features",
+});
 
 export default function FeaturesPage() {
   return (

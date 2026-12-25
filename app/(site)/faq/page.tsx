@@ -3,12 +3,13 @@ import { FAQ } from "@/lib/site/faq";
 import { PageHero } from "@/components/site/PageHero";
 import { JsonLd } from "@/components/site/JsonLd";
 import { CtaBand } from "@/components/site/CtaBand";
+import { pageMeta } from "@/lib/site/meta";
 
-export const metadata: Metadata = {
-  title: "FAQ",
+export const metadata: Metadata = pageMeta({
+  title: "Everplay FAQ: songs, transitions and languages",
   description: "Answers about Everplay: what it is, where songs come from, which transitions it uses, languages, privacy and more.",
-  alternates: { canonical: "/faq" },
-};
+  path: "/faq",
+});
 
 export default function FaqPage() {
   return (

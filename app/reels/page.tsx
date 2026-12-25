@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { Track } from "@/lib/types";
-import { loadTrack, searchTracks } from "@/lib/client/dj";
+import { loadTrack, planTracks, resolvePicks } from "@/lib/client/dj";
 import { useAutoMix } from "@/lib/client/useAutoMix";
 import { getSelectedLanguageLabels } from "@/lib/client/langPrefs";
 import { getSongSource } from "@/lib/client/sourcePrefs";
@@ -25,6 +25,7 @@ export default function ReelsPage() {
   const refillLock = useRef(false);
   const containerRef = useRef<HTMLDivElement>(null);
   const activeId = useRef<string | null>(null);
+  const chasing = useRef(false);
   // the playlist vibes the feed came from, so refills keep to them
   const vibesRef = useRef<string[]>([]);
 
@@ -42,15 +43,11 @@ export default function ReelsPage() {
           ...listenerHistory(),
         }),
       });
-      if (!res.ok) throw new Error("intent failed - ANTHROPIC_API_KEY?");
+      if (!res.ok) throw new Error("couldn't reach the library - try again in a moment");
       const plan = await res.json();
       vibesRef.current = plan.vibes ?? [];
-      const found = await Promise.all(
-        (plan.queries as string[]).map((q) =>
-          searchTracks(q).then((r) => r[0] ?? null).catch(() => null)
-        )
-      );
-      const tracks = found.filter((t): t is Track => !!t);
+      const tracks = await planTracks(plan);
+      if (!tracks.length) throw new Error("couldn't find songs for that - try another vibe");
       setFeed(tracks);
       mix.setQueue(tracks);
       setBusy("");
@@ -71,27 +68,24 @@ export default function ReelsPage() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          current: `${current.title} - ${current.artist}`,
+          current: `id:${current.id}`,
           vibes: vibesRef.current,
           ...listenerHistory(),
-          exclude: feed.map((t) => t.id),
+          exclude: feedRef.current.map((t) => t.id),
           languages: getSelectedLanguageLabels(),
           songSource: getSongSource(),
         }),
       });
       if (!res.ok) return;
       const { suggestions } = await res.json();
-      const found = await Promise.all(
-        (suggestions as { query: string }[]).map((s) =>
-          searchTracks(s.query).then((r) => r[0] ?? null).catch(() => null)
-        )
-      );
-      const fresh = found.filter(
-        (t): t is Track =>
-          !!t && !feedRef.current.some((f) => f.id === t.id)
-      );
+      const found = await resolvePicks(suggestions as { query: string; track?: Track }[]);
+      const fresh = found
+        .map((f) => f.track)
+        .filter((t) => !feedRef.current.some((f) => f.id === t.id));
       setFeed((f) => [...f, ...fresh]);
       mix.setQueue((q) => [...q, ...fresh]);
+    } catch {
+      /* the next swipe asks again */
     } finally {
       refillLock.current = false;
     }
@@ -105,7 +99,20 @@ export default function ReelsPage() {
     if (activeId.current === track.id) return;
     activeId.current = track.id;
     if (!started) return; // first play happens via the start button
-    await mix.transitionTo(track);
+    // a swipe while the last one is still blending in is not lost: whichever
+    // card is on screen when that finishes plays next
+    if (chasing.current) return;
+    chasing.current = true;
+    try {
+      let playing = "";
+      while (activeId.current && activeId.current !== playing) {
+        playing = activeId.current;
+        const card = feedRef.current.find((t) => t.id === playing);
+        if (card) await mix.transitionTo(card);
+      }
+    } finally {
+      chasing.current = false;
+    }
     mix.prefetch(3);
     if (index >= feedRef.current.length - 3) refill(track);
   }
@@ -148,7 +155,7 @@ export default function ReelsPage() {
 
   if (!started) {
     return (
-      <main className="mx-auto max-w-xl p-6 space-y-6">
+      <main className="mx-auto w-full max-w-xl p-6 space-y-6">
         <header>
           <h1 className="text-2xl font-bold">Reels Feed</h1>
           <p className="text-sm text-zinc-400">

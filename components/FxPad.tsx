@@ -16,6 +16,7 @@ export function FxPad({ analysis }: { analysis?: TrackAnalysis | null }) {
   const [ready, setReady] = useState<Set<string>>(new Set());
   const [active, setActive] = useState<Set<string>>(new Set());
   const [error, setError] = useState("");
+  const [listed, setListed] = useState(false);
   const stops = useRef(
     new Map<string, { stop: () => void; setRate: (r: number) => void; bpm?: number }>()
   );
@@ -31,6 +32,7 @@ export function FxPad({ analysis }: { analysis?: TrackAnalysis | null }) {
         if (!alive) return;
         setFx(a);
         setLoops(b);
+        setListed(true);
         for (const t of [...a, ...b])
           loadElement(t.id)
             .then(() => alive && setReady((r) => new Set(r).add(t.id)))
@@ -91,8 +93,7 @@ export function FxPad({ analysis }: { analysis?: TrackAnalysis | null }) {
   if (!fx.length && !loops.length)
     return (
       <p className="text-xs text-zinc-500">
-        No FX in the library yet - run <code>npm run library:kit</code> then{" "}
-        <code>npm run library:ingest</code>.
+        {listed ? "There are no effects in the library yet." : "Loading the effects…"}
       </p>
     );
 
@@ -115,6 +116,8 @@ export function FxPad({ analysis }: { analysis?: TrackAnalysis | null }) {
             <button
               key={t.id}
               onPointerDown={() => fire(t)}
+              // Enter / Space arrive as a click with no pointer behind it
+              onClick={(e) => e.detail === 0 && fire(t)}
               disabled={!ready.has(t.id)}
               className="rounded-lg border border-zinc-700 bg-zinc-900 px-2 py-3 text-xs transition active:scale-95 active:border-cyan-500 active:bg-cyan-950/50 disabled:opacity-40"
             >

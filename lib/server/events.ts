@@ -207,6 +207,7 @@ export async function recordEvents(events: ListenEvent[]): Promise<void> {
         ...(EXTRACTOR_TOKEN ? { Authorization: `Bearer ${EXTRACTOR_TOKEN}` } : {}),
       },
       body: JSON.stringify({ events }),
+      signal: AbortSignal.timeout(8000),
     });
     if (!res.ok) throw new Error(`event store answered ${res.status}`);
     return;
@@ -240,6 +241,7 @@ export async function readEvents(since = 0): Promise<ListenEvent[]> {
     const res = await fetch(`${EXTRACTOR}/events?since=${since}`, {
       headers: EXTRACTOR_TOKEN ? { Authorization: `Bearer ${EXTRACTOR_TOKEN}` } : {},
       cache: "no-store",
+      signal: AbortSignal.timeout(8000),
     });
     if (!res.ok) throw new Error(`event store answered ${res.status}`);
     return parseLines(await res.text(), since);

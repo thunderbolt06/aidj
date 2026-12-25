@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import Anthropic from "@anthropic-ai/sdk";
-import { extractJson } from "@/lib/server/extractJson";
+import { askJson, badRequest, readBody } from "@/lib/server/llm";
 import Replicate from "replicate";
 
 export const dynamic = "force-dynamic";
@@ -18,29 +17,26 @@ Respond ONLY with JSON: {"prompt": "...", "bpm": n}`;
 export async function POST(req: NextRequest) {
   if (!process.env.REPLICATE_API_TOKEN) {
     return NextResponse.json(
-      { error: "REPLICATE_API_TOKEN not set" },
+      { error: "the bridge composer is not set up" },
       { status: 503 }
     );
   }
-  const { a, b, duration = 10 } = await req.json();
+  const body = await readBody<{ a?: { bpm?: number }; b?: { bpm?: number }; duration?: number }>(req);
+  if (!body) return badRequest();
+  const { a, b, duration = 10 } = body;
 
-  const claude = new Anthropic();
-  const msg = await claude.messages.create({
-    model: "claude-haiku-4-5",
-    max_tokens: 300,
-    system: SYSTEM,
-    messages: [{ role: "user", content: JSON.stringify({ songA: a, songB: b }) }],
-  });
-  const text = msg.content[0].type === "text" ? msg.content[0].text : "{}";
-  let prompt: string;
-  let bpm: number;
+  let bpm = a?.bpm ?? 120;
+  let prompt = `energetic DJ transition bridge, ${bpm} bpm, builds tension and releases`;
   try {
-    const j = extractJson(text) as { prompt: string; bpm?: number };
-    prompt = j.prompt;
-    bpm = j.bpm ?? a?.bpm ?? 120;
+    const j = await askJson<{ prompt?: string; bpm?: number }>({
+      system: SYSTEM,
+      maxTokens: 300,
+      user: JSON.stringify({ songA: a, songB: b }),
+    });
+    if (j.prompt) prompt = j.prompt;
+    bpm = j.bpm ?? bpm;
   } catch {
-    prompt = `energetic DJ transition bridge, ${a?.bpm ?? 120} bpm, builds tension and releases`;
-    bpm = a?.bpm ?? 120;
+    /* the stock brief above still composes a usable bridge */
   }
 
   const replicate = new Replicate();
@@ -56,9 +52,9 @@ export async function POST(req: NextRequest) {
       },
     });
   } catch (e) {
-    // surface the real reason (e.g. "Insufficient credit") instead of a bare 500
-    const msg = e instanceof Error ? e.message : "MusicGen call failed";
-    return NextResponse.json({ error: msg }, { status: 502 });
+    // the real reason (e.g. "Insufficient credit") is for the logs
+    console.error("bridge:", e instanceof Error ? e.message : e);
+    return NextResponse.json({ error: "the bridge composer is unavailable right now" }, { status: 502 });
   }
 
   // replicate returns a URL (or FileOutput with .url())

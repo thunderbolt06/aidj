@@ -76,6 +76,17 @@ export function clipLenForEnergy(energy: number): number {
   return Math.round(lerp(56, 26, clamp01(energy)));
 }
 
+/** Target energy of each of a set's first `n` songs, going by how long clips run. */
+export function openingEnergies(shape: ArcShape, durationMin: number, n = 10): number[] {
+  const out: number[] = [];
+  for (let p = 0; out.length < n; ) {
+    const e = arcEnergyAt(shape, p);
+    out.push(+e.toFixed(3));
+    p += clipLenForEnergy(e) / 60 / Math.max(1, durationMin);
+  }
+  return out;
+}
+
 /**
  * Transition tricks that fit the current energy - a bias, not a hard rule.
  * Each phase offers several distinct options so the planner can keep varying

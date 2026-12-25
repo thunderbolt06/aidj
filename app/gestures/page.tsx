@@ -43,17 +43,18 @@ export default function GesturesPage() {
     if (!holding) return;
     setHolding(false);
     if (release === "transition") {
-      // keep the tension through the drop - the transition resets deck FX
-      mix.hopNow();
+      // keep the tension through the drop - the transition resets deck FX, and
+      // "drop" lets go of it when there is no next song to land on yet
+      mix.hopNow("drop");
     } else {
       getEngine().tension(false);
     }
   }
 
-  const nextTrack = mix.queue[(mix.nowIdx + 1) % mix.queue.length];
+  const nextTrack = mix.queue[mix.nowIdx + 1];
 
   return (
-    <main className="mx-auto max-w-xl p-6 space-y-6">
+    <main className="mx-auto w-full max-w-xl p-6 space-y-6">
       <TransitionRating hop={mix.lastHop} onRate={mix.rateHop} />
       <header>
         <h1 className="text-2xl font-bold">Gestures</h1>

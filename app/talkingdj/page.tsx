@@ -1,8 +1,8 @@
 "use client";
 
-import { useRef, useState } from "react";
-import type { Track } from "@/lib/types";
-import { getEngine, searchTracks } from "@/lib/client/dj";
+import { useEffect, useRef, useState } from "react";
+import { planTracks } from "@/lib/client/dj";
+import { hush, speak } from "@/lib/client/speak";
 import { useAutoMix } from "@/lib/client/useAutoMix";
 import { getSelectedLanguageLabels } from "@/lib/client/langPrefs";
 import { getSongSource } from "@/lib/client/sourcePrefs";
@@ -22,50 +22,52 @@ type SR = {
   };
 };
 
+/** How long after a song lands the DJ may talk: late enough that the page knows which song it is. */
+const BANTER_DELAY_MS = 1500;
+
 export default function TalkingDjPage() {
   const mix = useAutoMix();
   const [transcript, setTranscript] = useState<{ who: "you" | "dj"; text: string }[]>([]);
   const [busy, setBusy] = useState("");
   const [listening, setListening] = useState(false);
   const speaking = useRef(false);
+  const live = useRef(false);
+  // djSpeak is also called from onHop, whose closure is from the render that
+  // started the set - read the set through this, not through `mix`
+  const mixRef = useRef(mix);
+  useEffect(() => {
+    mixRef.current = mix;
+  });
+  useEffect(
+    () => () => {
+      live.current = false;
+      hush();
+    },
+    []
+  );
 
   async function djSpeak(userSaid?: string) {
-    if (speaking.current) return;
+    // a listener's request must not be lost because the DJ is mid-sentence
+    if (speaking.current && !userSaid) return;
     speaking.current = true;
+    const set = mixRef.current;
     setBusy("DJ is thinking…");
     try {
       const res = await fetch("/api/ai/dj", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          now: mix.now?.meta.title ?? null,
-          next: mix.queue[(mix.nowIdx + 1) % Math.max(mix.queue.length, 1)]?.title ?? null,
+          now: set.now?.meta.title ?? null,
+          next: set.queue[set.nowIdx + 1]?.title ?? null,
           userSaid,
         }),
       });
-      if (!res.ok) throw new Error("DJ brain offline - ANTHROPIC_API_KEY?");
+      if (!res.ok) throw new Error("the DJ didn't catch that - try again");
       const { speech, action } = await res.json();
       setTranscript((t) => [...t, { who: "dj", text: speech }]);
 
       setBusy("DJ grabbing the mic…");
-      const ttsRes = await fetch("/api/tts", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text: speech }),
-      });
-      if (ttsRes.ok) {
-        const blob = await ttsRes.blob();
-        const audio = new Audio(URL.createObjectURL(blob));
-        audio.onloadedmetadata = () => {
-          if (mix.running) getEngine().duck(0.2, audio.duration + 0.3);
-        };
-        await audio.play();
-      } else {
-        setTranscript((t) => [
-          ...t,
-          { who: "dj", text: "(voice offline - SMALLEST_API_KEY missing, text only)" },
-        ]);
-      }
+      await speak(speech); // no voice available: the words are on screen anyway
 
       if (action?.type === "vibe_change" && action.prompt) {
         setBusy(`changing vibe → ${action.prompt}`);
@@ -81,16 +83,11 @@ export default function TalkingDjPage() {
         });
         if (intentRes.ok) {
           const plan = await intentRes.json();
-          mix.setOptions({ vibes: plan.vibes });
-          const found = await Promise.all(
-            (plan.queries as string[]).map((q) =>
-              searchTracks(q).then((r) => r[0] ?? null).catch(() => null)
-            )
-          );
-          const tracks = found.filter((t): t is Track => !!t);
+          const tracks = await planTracks(plan);
           if (tracks.length) {
-            mix.setQueue(tracks);
-            if (mix.running) await mix.transitionTo(tracks[0]);
+            set.setOptions({ vibes: plan.vibes });
+            set.setQueue(tracks);
+            if (live.current) await set.transitionTo(tracks[0]);
           }
         }
       }
@@ -115,12 +112,13 @@ export default function TalkingDjPage() {
       djSpeak(text);
     };
     rec.onend = () => setListening(false);
+    hush(); // or the mic hears the DJ
     setListening(true);
     rec.start();
   }
 
   return (
-    <main className="mx-auto max-w-3xl p-6 space-y-6">
+    <main className="mx-auto w-full max-w-3xl p-6 space-y-6">
       <TransitionRating hop={mix.lastHop} onRate={mix.rateHop} />
       <header>
         <h1 className="text-2xl font-bold">Talking DJ</h1>
@@ -140,6 +138,7 @@ export default function TalkingDjPage() {
         {!mix.running ? (
           <button
             onClick={async () => {
+              live.current = true;
               await mix.start({
                 clipLen: "ai",
                 useAi: true,
@@ -147,10 +146,11 @@ export default function TalkingDjPage() {
                 endless: true,
                 onHop: () => {
                   // banter roughly every other song so it stays special
-                  if (Math.random() < 0.6) djSpeak();
+                  if (Math.random() < 0.6)
+                    setTimeout(() => live.current && djSpeak(), BANTER_DELAY_MS);
                 },
               });
-              djSpeak();
+              setTimeout(() => live.current && djSpeak(), BANTER_DELAY_MS);
             }}
             disabled={mix.queue.length < 2}
             className="rounded-lg bg-zinc-100 px-5 py-2 font-semibold text-zinc-900 disabled:opacity-40"
@@ -174,7 +174,11 @@ export default function TalkingDjPage() {
               🎙 Talk to the DJ
             </button>
             <button
-              onClick={() => mix.stop()}
+              onClick={() => {
+                live.current = false;
+                hush();
+                mix.stop();
+              }}
               className="rounded-lg border border-zinc-700 px-4 py-2 text-sm"
             >
               Stop

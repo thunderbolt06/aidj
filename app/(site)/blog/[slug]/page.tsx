@@ -2,11 +2,12 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { POSTS, getPost, sortedPosts } from "@/lib/site/posts";
-import { SITE_URL } from "@/lib/site/config";
+import { SITE_URL, nextItems } from "@/lib/site/config";
 import { Prose } from "@/components/site/Prose";
 import { JsonLd } from "@/components/site/JsonLd";
 import { CtaBand } from "@/components/site/CtaBand";
 import { ReadProgress } from "@/components/site/ReadProgress";
+import { pageMeta } from "@/lib/site/meta";
 
 export function generateStaticParams() {
   return POSTS.map((p) => ({ slug: p.slug }));
@@ -15,12 +16,7 @@ export function generateStaticParams() {
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
   const p = getPost((await params).slug);
   if (!p) return {};
-  return {
-    title: p.title,
-    description: p.description,
-    alternates: { canonical: `/blog/${p.slug}` },
-    openGraph: { type: "article", title: p.title, description: p.description, publishedTime: p.date },
-  };
+  return pageMeta({ title: p.title, description: p.description, path: `/blog/${p.slug}`, published: p.date, ownImage: true });
 }
 
 const fmt = (d: string) => new Date(d + "T00:00:00Z").toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric", timeZone: "UTC" });
@@ -28,7 +24,7 @@ const fmt = (d: string) => new Date(d + "T00:00:00Z").toLocaleDateString("en-US"
 export default async function PostPage({ params }: { params: Promise<{ slug: string }> }) {
   const p = getPost((await params).slug);
   if (!p) notFound();
-  const more = sortedPosts().filter((x) => x.slug !== p.slug).slice(0, 2);
+  const more = nextItems(sortedPosts(), p.slug, 2);
 
   return (
     <>

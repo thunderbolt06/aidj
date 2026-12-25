@@ -41,7 +41,7 @@ export function VolumeControl() {
     <span className="group relative">
       {/* pb-2 bridges the gap so the pointer can travel up to the slider */}
       <span className="pointer-events-none absolute bottom-full left-1/2 z-20 -translate-x-1/2 pb-2 opacity-0 transition group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100">
-        <span className="flex items-center rounded-full border border-zinc-700 bg-zinc-950/95 px-3 py-2 shadow-xl backdrop-blur">
+        <span className="flex items-center rounded-full border border-zinc-700 bg-zinc-950/95 px-3 shadow-xl backdrop-blur">
           <input
             type="range"
             min={0}
@@ -53,7 +53,7 @@ export function VolumeControl() {
               setMuted(false);
             }}
             aria-label="Volume"
-            className="w-28 accent-cyan-500"
+            className="h-11 w-28 cursor-pointer accent-cyan-500"
           />
         </span>
       </span>

@@ -5,6 +5,7 @@ import { COMPARISONS, COMPARE_NOTE, getComparison } from "@/lib/site/compare";
 import { PageHero } from "@/components/site/PageHero";
 import { Reveal } from "@/components/site/Reveal";
 import { CtaBand } from "@/components/site/CtaBand";
+import { pageMeta } from "@/lib/site/meta";
 
 export function generateStaticParams() {
   return COMPARISONS.map((c) => ({ slug: c.slug }));
@@ -13,7 +14,7 @@ export function generateStaticParams() {
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
   const c = getComparison((await params).slug);
   if (!c) return {};
-  return { title: c.title, description: c.description, alternates: { canonical: `/compare/${c.slug}` } };
+  return pageMeta({ title: c.title, description: c.description, path: `/compare/${c.slug}`, ownImage: true });
 }
 
 export default async function ComparePage({ params }: { params: Promise<{ slug: string }> }) {

@@ -8,10 +8,11 @@ const VOICE_ID = "Edward";
 const MODEL = "lightning_v3.1";
 
 export async function POST(req: NextRequest) {
-  const { text } = await req.json();
-  if (!text) return NextResponse.json({ error: "missing text" }, { status: 400 });
-  if (!process.env.SMALLEST_API_KEY)
-    return NextResponse.json({ error: "SMALLEST_API_KEY not set" }, { status: 503 });
+  const { text } = await req.json().catch(() => ({}));
+  if (typeof text !== "string" || !text)
+    return NextResponse.json({ error: "missing text" }, { status: 400 });
+  // no studio voice here: 204 tells the page to use the browser's (lib/client/speak.ts)
+  if (!process.env.SMALLEST_API_KEY) return new NextResponse(null, { status: 204 });
 
   const res = await fetch(SMALLEST_URL, {
     method: "POST",

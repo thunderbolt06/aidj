@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { SESSION_COOKIE, gateEnabled, validSession } from "@/lib/server/session";
-import { isPublicPath } from "@/lib/site/config";
+import { isAppPage, isPublicPath } from "@/lib/site/config";
 
 /** A same-site path to go to after sign-in, or "/". */
 function safeNext(req: NextRequest): string {
@@ -19,6 +19,8 @@ function safeNext(req: NextRequest): string {
  */
 export async function proxy(req: NextRequest) {
   const { pathname } = req.nextUrl;
+  // browsers and crawlers ask for this name whatever the page says
+  if (pathname === "/favicon.ico") return NextResponse.rewrite(new URL("/icon", req.url));
   if (!gateEnabled()) {
     // Signed library links without a login would hand private audio to
     // anyone who opens the site - refuse to serve until a password is set.
@@ -39,9 +41,12 @@ export async function proxy(req: NextRequest) {
   if (pathname === "/") return NextResponse.rewrite(new URL("/welcome", req.url));
   if (pathname.startsWith("/api/"))
     return NextResponse.json({ error: "sign in required" }, { status: 401 });
+  // no such page: a real 404, not a password box. Still closed, since the
+  // rewrite never reaches the address that was asked for.
+  if (!isAppPage(pathname)) return NextResponse.rewrite(new URL("/not-found", req.url));
   const login = req.nextUrl.clone();
   login.pathname = "/login";
-  login.search = pathname === "/" ? "" : `?next=${encodeURIComponent(pathname)}`;
+  login.search = `?next=${encodeURIComponent(pathname)}`;
   return NextResponse.redirect(login);
 }
 

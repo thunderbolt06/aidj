@@ -6,11 +6,13 @@ import {
   getEngine,
   loadStem,
   loadTrack,
-  searchTracks,
+  resolvePicks,
+  singAlong,
   type LoadedTrack,
 } from "@/lib/client/dj";
 import { getSelectedLanguageLabels } from "@/lib/client/langPrefs";
 import { getSongSource } from "@/lib/client/sourcePrefs";
+import { hush, speak } from "@/lib/client/speak";
 
 /**
  * Sing-It: 2-team party game.
@@ -61,6 +63,7 @@ interface Recognition {
     results: ArrayLike<{ 0: { transcript: string }; isFinal: boolean }>;
   }) => void) | null;
   onend: (() => void) | null;
+  onerror: ((e: { error: string }) => void) | null;
   start(): void;
   stop(): void;
 }
@@ -100,35 +103,11 @@ async function fetchLyrics(t: Track): Promise<{ lines: LyricLine[]; synced: bool
   if (!res.ok) return { lines: [], synced: false };
   return res.json();
 }
+const NO_LYRICS = { lines: [] as LyricLine[], synced: false };
 
-let sayAudio: HTMLAudioElement | null = null;
-
-/** Announce via smallest.ai (Lightning v3.1, "Edward"); browser TTS fallback. */
-async function say(text: string) {
-  getEngine().duck(0.2, 3);
-  try {
-    const res = await fetch("/api/tts", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ text }),
-    });
-    if (!res.ok) throw new Error("tts unavailable");
-    const url = URL.createObjectURL(await res.blob());
-    sayAudio?.pause();
-    sayAudio = new Audio(url);
-    sayAudio.onended = () => URL.revokeObjectURL(url);
-    await sayAudio.play();
-  } catch {
-    // no SMALLEST_API_KEY / offline → browser speech synthesis
-    try {
-      const u = new SpeechSynthesisUtterance(text);
-      u.rate = 1.05;
-      speechSynthesis.cancel();
-      speechSynthesis.speak(u);
-    } catch {
-      /* the on-screen banner still says it */
-    }
-  }
+/** Announce it; with no voice at all, the on-screen banner still says it. */
+function say(text: string) {
+  void speak(text);
 }
 
 /** Victory chime / game-over fanfare straight through the engine's context. */
@@ -172,6 +151,10 @@ function pickSongFor(score: number, songs: GameSong[], maxPoints: number): numbe
 /** Primary team's guess window, every round. */
 const GUESS_SEC = 60;
 const STEAL_SEC = 15;
+/** How long a round waits for the separated instrumental before making its own. */
+const STEM_WAIT_MS = 12_000;
+/** Songs in a row that may fail to load before the game says so and stops. */
+const MAX_LOAD_FAILS = 3;
 /** How many rounds ahead to warm audio + demucs stems for. */
 const PREFETCH_DEPTH = 3;
 /** Cap simultaneous stem-separation jobs - demucs is slow, don't flood it. */
@@ -202,6 +185,8 @@ export default function GamePage() {
     },
   }).current;
   const mic = useRef<Recognition | null>(null);
+  // bumped whenever a round being prepared stops mattering (new game, page left)
+  const run = useRef(0);
   const [prompt, setPrompt] = useState("");
   const [timeLeft, setTimeLeft] = useState(0);
 
@@ -216,7 +201,9 @@ export default function GamePage() {
     }, 250);
     return () => {
       clearInterval(id);
+      run.current = -1;
       stopMic();
+      hush();
       getEngine().stop();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -260,6 +247,13 @@ export default function GamePage() {
         force();
       }
     };
+    // no permission or no mic: without this, onend below would restart it forever
+    rec.onerror = (e) => {
+      if (!["not-allowed", "service-not-allowed", "audio-capture"].includes(e.error)) return;
+      if (mic.current === rec) stopMic();
+      g.micAvailable = false;
+      force();
+    };
     // recognition dies on its own regularly - keep it alive during a round
     rec.onend = () => {
       if ((g.phase === "guess" || g.phase === "steal") && mic.current === rec) {
@@ -301,6 +295,7 @@ export default function GamePage() {
   // ── round flow ─────────────────────────────────────────────────────────────
 
   async function buildGame() {
+    const mine = ++run.current;
     g.phase = "building";
     g.banner = "🤖 building the setlist…";
     force();
@@ -314,7 +309,7 @@ export default function GamePage() {
           songSource: getSongSource(),
         }),
       });
-      if (!res.ok) throw new Error("game planning failed - is ANTHROPIC_API_KEY set?");
+      if (!res.ok) throw new Error("couldn't reach the library - try again in a moment");
       const plan = (await res.json()) as {
         gameName?: string;
         songs?: { query: string; difficulty: number }[];
@@ -322,13 +317,10 @@ export default function GamePage() {
       g.gameName = plan.gameName ?? "Sing-It";
       g.banner = "🔎 finding the songs…";
       force();
-      const found = await Promise.all(
-        (plan.songs ?? []).map(async (s) => {
-          const r = await searchTracks(s.query).catch(() => []);
-          return r[0] ? { track: r[0], difficulty: s.difficulty, played: false } : null;
-        })
+      const songs = (await resolvePicks(plan.songs ?? [])).map(
+        ({ pick, track }): GameSong => ({ track, difficulty: pick.difficulty, played: false })
       );
-      const songs = found.filter((s): s is GameSong => !!s);
+      if (mine !== run.current) return;
       // dedupe (two queries can land on the same video)
       g.songs = songs.filter(
         (s, i) => songs.findIndex((x) => x.track.id === s.track.id) === i
@@ -405,12 +397,12 @@ export default function GamePage() {
       setTimeout(() => {
         loadTrack(id).catch(() => {});
         loadStem(id, "instrumental").catch(() => {});
-        loadStem(id, "vocals").catch(() => {});
       }, i * 3000);
     });
   }
 
-  async function startRound(primary: TeamIdx) {
+  async function startRound(primary: TeamIdx, fails = 0) {
+    const mine = ++run.current;
     const idx = pickSongFor(g.scores[primary], g.songs, g.settings.maxPoints);
     if (idx < 0) {
       endGame(); // playlist exhausted - highest score wins
@@ -423,15 +415,16 @@ export default function GamePage() {
     g.heard = [];
     g.matchedLine = "";
     g.banner = "";
-    g.prepMsg = "🎛 preparing the mystery song… (vocal stripping can take 1–4 min the first time)";
+    g.prepMsg = "🎛 preparing the mystery song…";
     force();
     prefetchUpcoming();
     try {
-      const [loaded, inst, ly] = await Promise.all([
+      const [loaded, ly] = await Promise.all([
         loadTrack(song.track.id),
-        loadStem(song.track.id, "instrumental"),
-        fetchLyrics(song.track),
+        fetchLyrics(song.track).catch(() => NO_LYRICS),
       ]);
+      const { buffer: inst, how } = await singAlong(loaded, STEM_WAIT_MS);
+      if (mine !== run.current) return;
       g.round = {
         songIdx: idx,
         primary,
@@ -448,6 +441,7 @@ export default function GamePage() {
       if (loaded.meta.thumbnail) new Image().src = loaded.meta.thumbnail;
       const start = Math.max(0, (loaded.meta.famousStart ?? 40) - 5);
       await getEngine().resume();
+      if (mine !== run.current) return;
       getEngine().startTrack(inst, start, loaded.analysis);
       g.phase = "guess";
       g.deadline = Date.now() + GUESS_SEC * 1000;
@@ -456,13 +450,21 @@ export default function GamePage() {
       if (g.settings.autoDetect && ly.lines.length) startMic();
       if (!ly.lines.length)
         g.banner = "⚠ no lyrics found for this one - use the ✓ button when they nail it";
+      else if (how === "original")
+        g.banner = "🎤 couldn't take the vocals off this one - sing louder than them";
       force();
     } catch (e) {
-      // stem/audio failed (missing REPLICATE_API_TOKEN, extraction error…):
-      // fail loud and move on rather than stalling the party
-      g.banner = `⚠ song unavailable (${e instanceof Error ? e.message : e}) - skipping`;
-      force();
-      await startRound(primary);
+      if (mine !== run.current) return;
+      console.warn("round failed:", e);
+      // one bad song is skipped; several in a row means the connection is
+      // gone, and burning through the whole setlist would end the game
+      if (fails + 1 >= MAX_LOAD_FAILS) {
+        g.phase = "setup";
+        g.banner = "⚠ the songs aren't loading - check your connection and start again";
+        force();
+        return;
+      }
+      await startRound(primary, fails + 1);
     }
   }
 
@@ -533,7 +535,9 @@ export default function GamePage() {
   }
 
   function resetGame() {
+    run.current++;
     stopMic();
+    hush();
     getEngine().stop();
     g.phase = "setup";
     g.songs = [];
@@ -552,7 +556,7 @@ export default function GamePage() {
     : null;
 
   return (
-    <main className="mx-auto max-w-3xl p-6 space-y-6">
+    <main className="mx-auto w-full max-w-3xl p-6 space-y-6">
       <header>
         <h1 className="text-2xl font-bold">
           Sing-It <span className="text-cyan-500">Showdown</span>
@@ -667,7 +671,7 @@ export default function GamePage() {
             ))}
           </div>
 
-          {g.banner && (
+          {g.banner && g.phase !== "over" && (
             <p className="rounded-lg border border-amber-900/60 bg-amber-950/30 px-3 py-2 text-sm text-amber-300">
               {g.banner}
             </p>

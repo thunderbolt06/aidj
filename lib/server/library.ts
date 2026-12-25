@@ -791,6 +791,26 @@ export interface IntentPickOptions {
   exclude?: string[];
   /** "open" | "commercial" | "both" (see lib/songSource.ts). */
   source?: string;
+  /** Energy wanted at each position (0..1): the queue follows this curve instead of `energyArc`. */
+  energies?: number[];
+}
+
+/**
+ * Seats songs along a curve: each position takes the song nearest its target
+ * energy, a near tempo (`bpm`, half / double time counts) breaking ties.
+ */
+function seatAlong(cat: Catalog, rows: CatalogRow[], energies: number[]): CatalogRow[] {
+  const left = [...rows];
+  const seated: CatalogRow[] = [];
+  for (const e of energies) {
+    if (!left.length) break;
+    const bpm = 73 + e * 64; // middle of lib/audio/arc.ts bpmTargetForEnergy
+    const miss = (r: CatalogRow) => Math.abs(energyOf(cat, r) - e) + 0.5 * tempoGap(r.bpm, bpm);
+    let best = 0;
+    for (let i = 1; i < left.length; i++) if (miss(left[i]) < miss(left[best])) best = i;
+    seated.push(...left.splice(best, 1));
+  }
+  return seated;
 }
 
 /**
@@ -804,8 +824,11 @@ export async function pickForIntent(
   f: IntentFilter,
   count = 10,
   languages?: string[],
-  { vibes = [], recent, skipped, exclude = [], source }: IntentPickOptions = {}
+  { vibes = [], recent, skipped, exclude = [], source, energies }: IntentPickOptions = {}
 ): Promise<CatalogRow[]> {
+  const seats = count;
+  // a wider draw, so there is a fitting song for every point of the curve
+  if (energies?.length) count *= 5;
   const [cat, index] = await Promise.all([loadCatalog(), loadVibeIndex()]);
   const profile = profileOf(vibes);
   const fit = profileFit(cat, profile);
@@ -879,6 +902,8 @@ export async function pickForIntent(
     perArtist.set(row.artist, (perArtist.get(row.artist) ?? 0) + 1);
     chosen.push(row);
   }
+
+  if (energies?.length) return seatAlong(cat, chosen, energies.slice(0, seats));
 
   const asc = [...chosen].sort((a, b) => energyOf(cat, a) - energyOf(cat, b));
   switch (f.energyArc) {

@@ -47,7 +47,7 @@ export function SiteHeader() {
         </nav>
         <div className="flex items-center gap-2">
           <Link href="/login" className="ep-btn ep-btn-primary !min-h-10 !px-4 !text-sm">
-            Open Everplay
+            Sign in
           </Link>
           <button
             type="button"

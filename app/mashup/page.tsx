@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { Track } from "@/lib/types";
-import { getEngine, loadTrack, searchTracks, type LoadedTrack } from "@/lib/client/dj";
+import { getEngine, loadStem, loadTrack, searchTracks, type LoadedTrack } from "@/lib/client/dj";
 import { SearchPicker } from "@/components/SearchPicker";
 import { Cover } from "@/components/Cover";
 
@@ -52,7 +52,6 @@ export default function MashupPage() {
     active: false,
     // stems mode
     bed: null as LoadedTrack | null,
-    vocalBuffers: new Map<string, AudioBuffer>(),
   });
 
   useEffect(
@@ -80,7 +79,7 @@ export default function MashupPage() {
   async function aiDesign() {
     const m = MODES.find((x) => x.key === mode)!;
     if (!input.trim()) return;
-    setStatus("AI picking the songs…");
+    setStatus("picking the songs…");
     setDesign(null);
     setStemError("");
     try {
@@ -92,9 +91,9 @@ export default function MashupPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ prompt }),
       });
-      if (!res.ok) throw new Error("design failed - ANTHROPIC_API_KEY?");
+      if (!res.ok) throw new Error("couldn't reach the library - try again in a moment");
       const d = (await res.json()) as Design & { structure?: string };
-      if (!d.songs || d.songs.length < 2) throw new Error("AI returned too few songs");
+      if (!d.songs || d.songs.length < 2) throw new Error("not enough songs for that - try something broader");
       setDesign(d);
       r.pool = [...d.songs];
       r.used = [...d.songs];
@@ -136,15 +135,24 @@ export default function MashupPage() {
     }
   }
 
-  async function play() {
+  async function play(style: "rotation" | "stems" = mashMode) {
     const r = rt.current;
-    if (!r.preloaded.length) return;
-    await getEngine().resume();
     stopAll();
     await getEngine().resume();
     r.active = true;
+    if (r.preloaded.length < 2) {
+      // stopped and started again: the songs loaded last time have been played
+      setStatus("loading the first songs…");
+      await topUpPreloaded(2);
+      setStatus("");
+      if (!r.active) return;
+    }
+    if (!r.preloaded.length) {
+      setStatus("those songs wouldn't load - press Design to pick again");
+      return;
+    }
 
-    if (mashMode === "stems") {
+    if (style === "stems") {
       const ok = await playStems();
       if (!ok) return;
     } else {
@@ -204,9 +212,10 @@ export default function MashupPage() {
       const firstVox = r.preloaded[1] ?? r.preloaded[0];
       setStatus("separating stems (1-4 min per song first time)…");
       const [instr, vox] = await Promise.all([
-        fetchStem(bed, "instrumental"),
-        fetchStem(firstVox, "vocals"),
+        loadStem(bed.meta.id, "instrumental"),
+        loadStem(firstVox.meta.id, "vocals"),
       ]);
+      if (!r.active) return false; // stopped, or left the page, meanwhile
       r.bed = bed;
       r.preloaded = r.preloaded.slice(2);
       r.anchorBpm = bed.analysis.bpm;
@@ -225,33 +234,14 @@ export default function MashupPage() {
       scheduleVocalRotation();
       topUpPreloaded();
       return true;
-    } catch (e) {
-      setStemError(
-        `STEMS FAILED: ${e instanceof Error ? e.message : "unknown"}. ` +
-          `Likely missing Replicate credit - falling back to Hook Rotation.`
-      );
-      setMashMode("rotation");
+    } catch {
       setStatus("");
-      return rt.current.preloaded.length ? (await play(), false) : false;
+      if (!r.active) return false;
+      setStemError("Couldn't separate the vocals right now, so this is Hook Rotation instead.");
+      setMashMode("rotation");
+      await play("rotation");
+      return false;
     }
-  }
-
-  async function fetchStem(
-    t: LoadedTrack,
-    stem: "vocals" | "instrumental"
-  ): Promise<AudioBuffer> {
-    const r = rt.current;
-    const key = `${t.meta.id}-${stem}`;
-    const hit = r.vocalBuffers.get(key);
-    if (hit) return hit;
-    const res = await fetch(`/api/stems/${t.meta.id}?stem=${stem}`);
-    if (!res.ok) {
-      const err = await res.json().catch(() => null);
-      throw new Error(err?.error ?? `stem ${stem} failed`);
-    }
-    const buf = await getEngine().decode(await res.arrayBuffer());
-    r.vocalBuffers.set(key, buf);
-    return buf;
   }
 
   /** Swap the vocal stem to the next song every 8 bars of the bed. */
@@ -266,7 +256,7 @@ export default function MashupPage() {
         if (next) {
           try {
             setStatus(`separating vocals of "${next.meta.title}"…`);
-            const vox = await fetchStem(next, "vocals");
+            const vox = await loadStem(next.meta.id, "vocals");
             setStatus("");
             if (!r.active) return;
             let rate = r.anchorBpm / Math.max(next.analysis.bpm, 1);
@@ -287,14 +277,15 @@ export default function MashupPage() {
   }
 
   return (
-    <main className="mx-auto max-w-3xl p-6 space-y-6">
+    <main className="mx-auto w-full max-w-3xl p-6 space-y-6">
       <header>
         <h1 className="text-2xl font-bold">Mashup Generator</h1>
         <p className="text-sm text-zinc-400">
-          One vocal at a time, always. <b>Hook Rotation</b> beat-locks every
-          song&apos;s hook to a single tempo and swaps every {ROTATE_BARS} bars.{" "}
-          <b>Stems Layer</b> puts isolated vocals over another song&apos;s real
-          instrumental (needs Replicate credit).
+          One vocal at a time, always. <b>Hook Rotation</b>{" "}
+          beat-locks every song&apos;s hook to a single tempo and swaps every {ROTATE_BARS} bars.{" "}
+          <b>Stems Layer</b>{" "}
+          puts isolated vocals over another song&apos;s real
+          instrumental.
         </p>
       </header>
 
@@ -355,7 +346,10 @@ export default function MashupPage() {
           </button>
         ))}
         <button
-          onClick={play}
+          onClick={() => {
+            setStemError("");
+            play();
+          }}
           disabled={!design || playing}
           className="rounded-lg bg-zinc-100 px-5 py-2 font-semibold text-zinc-900 disabled:opacity-40"
         >
@@ -373,8 +367,8 @@ export default function MashupPage() {
 
       {status && <p className="animate-pulse text-sm text-amber-400">{status}</p>}
       {stemError && (
-        <div className="rounded-xl border-2 border-red-600 bg-red-950/40 p-4 text-sm font-semibold text-red-300">
-          ⚠ {stemError}
+        <div role="status" className="rounded-xl border border-amber-700 bg-amber-950/30 p-3 text-sm text-amber-200">
+          {stemError}
         </div>
       )}
 

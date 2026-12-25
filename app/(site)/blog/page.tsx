@@ -5,12 +5,13 @@ import { PageHero } from "@/components/site/PageHero";
 import { Reveal } from "@/components/site/Reveal";
 import { SpotlightGrid } from "@/components/site/SpotlightGrid";
 import { CtaBand } from "@/components/site/CtaBand";
+import { pageMeta } from "@/lib/site/meta";
 
-export const metadata: Metadata = {
-  title: "Blog",
+export const metadata: Metadata = pageMeta({
+  title: "DJ mixing and playlist guides",
   description: "Guides to harmonic mixing, DJ transitions, BPM and building playlists that keep the room moving - from the Everplay team.",
-  alternates: { canonical: "/blog" },
-};
+  path: "/blog",
+});
 
 const fmt = (d: string) => new Date(d + "T00:00:00Z").toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric", timeZone: "UTC" });
 

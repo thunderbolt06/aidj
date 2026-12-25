@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import Anthropic from "@anthropic-ai/sdk";
-import { extractJson } from "@/lib/server/extractJson";
+import { askJson, badRequest, readBody } from "@/lib/server/llm";
 import type { LyricLine } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -99,13 +98,15 @@ function exactMatch(
 }
 
 export async function POST(req: NextRequest) {
-  const { a, b, bFamous, aFamous, preferWord } = (await req.json()) as {
+  const body = await readBody<{
     a: { title: string; lines: LyricLine[] };
     b: { title: string; lines: LyricLine[] };
     bFamous?: number | null;
     aFamous?: number | null;
     preferWord?: string | null;
-  };
+  }>(req);
+  if (!body?.a?.lines?.length || !body.b?.lines?.length) return badRequest();
+  const { a, b, bFamous, aFamous, preferWord } = body;
 
   const exact = exactMatch(
     a.lines,
@@ -131,11 +132,11 @@ export async function POST(req: NextRequest) {
   // No exact shared word: let Claude pick a semantic connection - but it must
   // answer with line INDICES only. Asking it to quote lyric lines trips the
   // API content filter ("Output blocked by content filtering policy").
+  let aIdx = -1;
+  let bIdx = -1;
+  let reasoning = "No word in common - a clean line-to-line handoff into the hook.";
   try {
-    const client = new Anthropic();
-    const msg = await client.messages.create({
-      model: "claude-haiku-4-5",
-      max_tokens: 300,
+    const pick = await askJson<{ aIdx: number; bIdx: number; reasoning?: string }>({
       system: `You connect two songs for a DJ transition using their numbered lyric lines.
 Pick the single best pair - one line index from A (mid-to-late, never the final line), one
 from B (near the hook, not the first seconds) - that connect by meaning, emotion, rhyme,
@@ -143,37 +144,32 @@ or pun. The transition plays A's line fully, then lands on B's line.
 
 Respond ONLY with JSON (indices only - NEVER quote any lyric text):
 {"aIdx": n, "bIdx": n, "reasoning": "one short sentence, no lyric quotes"}`,
-      messages: [
-        {
-          role: "user",
-          content: JSON.stringify({
-            songA: { title: a.title, lines: a.lines.map((l, i) => ({ i, text: l.text })) },
-            songB: { title: b.title, lines: b.lines.map((l, i) => ({ i, text: l.text })) },
-          }),
-        },
-      ],
+      maxTokens: 300,
+      user: JSON.stringify({
+        songA: { title: a.title, lines: a.lines.map((l, i) => ({ i, text: l.text })) },
+        songB: { title: b.title, lines: b.lines.map((l, i) => ({ i, text: l.text })) },
+      }),
     });
-    const text = msg.content[0].type === "text" ? msg.content[0].text : "{}";
-         const { aIdx, bIdx, reasoning } = extractJson(text) as {
-      aIdx: number;
-      bIdx: number;
-      reasoning: string;
-    };
-    const aLine = a.lines[aIdx] ?? a.lines[Math.floor(a.lines.length / 2)];
-    const bLine = b.lines[bIdx] ?? b.lines[Math.floor(b.lines.length / 3)];
-    return NextResponse.json({
-      aTime: aLine.time,
-      aLine: aLine.text,
-      bTime: bLine.time,
-      bLine: bLine.text,
-      sharedWord: null,
-      exact: false,
-      reasoning,
-    });
-  } catch (e) {
-    return NextResponse.json(
-      { error: e instanceof Error ? e.message : "match failed" },
-      { status: 502 }
-    );
+    aIdx = pick.aIdx;
+    bIdx = pick.bIdx;
+    if (pick.reasoning) reasoning = pick.reasoning;
+  } catch {
+    /* placed by position below */
   }
+  // leave A once its hook has been sung, enter B on the line its hook starts with
+  const lineAt = (lines: LyricLine[], sec: number) =>
+    lines.find((l) => l.time >= sec) ?? lines[lines.length - 1];
+  const aLine = a.lines[aIdx] ??
+    (aFamous != null ? lineAt(a.lines, aFamous + 20) : a.lines[Math.floor(a.lines.length / 2)]);
+  const bLine = b.lines[bIdx] ??
+    (bFamous != null ? lineAt(b.lines, bFamous - 2) : b.lines[Math.floor(b.lines.length / 3)]);
+  return NextResponse.json({
+    aTime: aLine.time,
+    aLine: aLine.text,
+    bTime: bLine.time,
+    bLine: bLine.text,
+    sharedWord: null,
+    exact: false,
+    reasoning,
+  });
 }

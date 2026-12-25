@@ -4,20 +4,20 @@ export interface Post {
   description: string;
   /** ISO date. */
   date: string;
+  /** Counted from the body, at 200 words a minute. */
   readMins: number;
   tag: string;
   /** Tiny markdown: ## / ### headings, - and 1. lists, > quotes, **bold**, `code`, [text](/path). */
   body: string;
 }
 
-export const POSTS: Post[] = [
+const WRITTEN: Omit<Post, "readMins">[] = [
   {
     slug: "how-an-ai-dj-works",
     title: "How an AI DJ actually works (and what it can't do)",
     description:
       "An AI DJ is not one model. It is analysis, a planner and an audio engine. Here is each piece, and where the AI really matters.",
     date: "2026-10-12",
-    readMins: 6,
     tag: "Explainer",
     body: `
 When people hear "AI DJ" they picture a model that listens to two songs and mixes them. That is not how it works, and the real design is more interesting.
@@ -56,7 +56,7 @@ The engine plays the audio. It runs two decks and schedules every change on the 
 
 The magic of a mix dies with latency. If the system visibly thinks at the moment of the transition, the illusion breaks. So the design rule is: prepare everything ahead, and let the user's action only execute a decision already made.
 
-Want to hear the result? [Open Everplay](/login), or read about [how it works](/how-it-works).
+Everplay is private for now. If you have access, [sign in](/login) to hear the result, or read about [how it works](/how-it-works).
 `,
   },
   {
@@ -65,7 +65,6 @@ Want to hear the result? [Open Everplay](/login), or read about [how it works](/
     description:
       "Why songs in the wrong key clash even when the beats line up, and how the Camelot wheel makes key-matching a matter of counting to one.",
     date: "2026-10-10",
-    readMins: 5,
     tag: "Guide",
     body: `
 Two songs can have identical tempos and still sound terrible together. The reason is key. Harmonic mixing is the practice of blending songs whose keys are compatible, and the Camelot wheel is the tool that makes it easy.
@@ -113,7 +112,6 @@ Harmonic mixing is a guide, not a law. A short echo-out or a hard cut hides key 
     description:
       "Crossfade, bass swap, filter sweep, echo out, loop roll, brake, riser, double drop, cut and vocal handoff: what each does and when it works.",
     date: "2026-10-08",
-    readMins: 7,
     tag: "Guide",
     body: `
 A crossfade is the transition everyone has heard. It is also the least interesting one. Here are ten, in rough order of how much they ask of the songs.
@@ -161,10 +159,9 @@ Everplay's planner asks exactly these questions for every pair, and tells you wh
     description:
       "Crossfade is a volume ramp. A DJ mix is a decision about tempo, key, bass and phrase. Here is the gap.",
     date: "2026-10-06",
-    readMins: 5,
     tag: "Opinion",
     body: `
-Almost every streaming app has a crossfade setting. Turn it on and the end of one song overlaps with the start of the next. It is better than silence. It still does not sound like a DJ set, and the reasons are specific.
+Almost every streaming app has a crossfade setting. Some now go further, and we come to those below. Turn crossfade on and the end of one song overlaps with the start of the next. It is better than silence. It still does not sound like a DJ set, and the reasons are specific.
 
 ## A crossfade is a volume ramp
 
@@ -182,6 +179,12 @@ Two kicks and two basslines together are mud. DJs give the low end to one song a
 ### 4. Position
 A song's last ten seconds are not always its outro. A fixed overlap can cut across a final chorus or a sung line. A DJ leaves at the end of a phrase.
 
+## What the big apps do now
+
+Two services have moved past the plain ramp. Apple Music's AutoMix picks a transition to suit the music and is on by default. Spotify's Mix lets Premium users add and edit transitions in their playlists, and shows each song's key and BPM.
+
+Both are real improvements. They still play through a playlist you chose, mostly in full. Building the set, and jumping to the part everyone knows, is a different job.
+
 ## What fixes it
 
 Everything above is analysable ahead of time: tempo, beat grid, key, cue points and where the lines end. Once you have those, a transition becomes a plan - which exit, which entry, which move - rather than a fixed ramp.
@@ -197,11 +200,10 @@ Curious how it compares? See [Everplay vs Spotify](/compare/spotify).
   },
   {
     slug: "vocal-handoff-transition-explained",
-    title: "The vocal handoff: how to change the beat first and the singer later",
+    title: "The vocal handoff: change the beat first, the singer later",
     description:
       "A transition borrowed from stem-era DJing, how it works step by step, and why it only fits some pairs of songs.",
     date: "2026-10-18",
-    readMins: 5,
     tag: "Deep dive",
     body: `
 Most transitions swap everything at once. The vocal handoff does it in two stages, which is why it feels so smooth when it works.
@@ -240,16 +242,15 @@ In testing, the large majority of songs have a usable entry, but a random pair p
 
 ## Try it
 
-[Open Everplay](/login) and let Auto-DJ run. When a pair qualifies, the reasoning panel will tell you a handoff was chosen.
+If you have access, [sign in](/login?next=/autodj) and let Auto-DJ run. When a pair qualifies, the reasoning panel will tell you a handoff was chosen.
 `,
   },
   {
     slug: "bpm-ranges-for-every-activity",
-    title: "The right BPM for every activity: workout, study, party and more",
+    title: "The right BPM for every activity: workout, study, party",
     description:
       "A practical BPM cheat sheet for running, lifting, studying, cooking and dancing, and why tempo changes how a playlist feels.",
     date: "2026-10-04",
-    readMins: 4,
     tag: "Cheat sheet",
     body: `
 Tempo is the quickest way to change how a playlist feels. These ranges are rules of thumb, not laws, but they give you a starting point.
@@ -285,7 +286,6 @@ Everplay reads the tempo of every song and orders a set by it, so a "gym workout
     description:
       "Energy arcs, hook-first selection and graceful dips: six rules for a party set, whether you mix it yourself or let software do it.",
     date: "2026-10-02",
-    readMins: 5,
     tag: "Guide",
     body: `
 A party playlist fails in a specific way: someone skips a song, the energy dips, and the room goes quiet. Six rules help.
@@ -316,7 +316,7 @@ Queue more than you need. The worst moment at a party is silence. Auto-refilling
 
 ## Or say a vibe
 
-Everplay's "background for a house party" and "pre-game hype" vibes build the arc for you: playlists people already made for that mood, ordered by tempo, key and energy, with transitions planned between each pair. Try it by [opening the app](/login).
+Everplay's "background for a house party" and "pre-game hype" vibes build the arc for you: playlists people already made for that mood, ordered by tempo, key and energy, with transitions planned between each pair. If you have access, [sign in](/login) and try one.
 `,
   },
   {
@@ -325,7 +325,6 @@ Everplay's "background for a house party" and "pre-game hype" vibes build the ar
     description:
       "The idea behind Everplay: the hook is the product, the rest is filler, and a set made only of hooks is more engaging than any single track.",
     date: "2026-10-14",
-    readMins: 4,
     tag: "Product",
     body: `
 Streaming changed what we own, but not how we listen: press play and hear a song from beginning to end. Three observations led us somewhere else.
@@ -350,10 +349,15 @@ Everplay analyses each song once for tempo, key and a hook estimate: the first s
 
 It is not a replacement for listening to a full album. If you want the whole song, nothing stops you playing it in full. Famous-part mode is a different mode, the way a radio edit is different from an album track.
 
-If that sounds like your kind of listening, [open the app](/login) and try a vibe.
+If that sounds like your kind of listening, [sign in](/login) if you have access and try a vibe.
 `,
   },
 ];
+
+export const POSTS: Post[] = WRITTEN.map((p) => ({
+  ...p,
+  readMins: Math.max(1, Math.round(p.body.trim().split(/\s+/).length / 200)),
+}));
 
 export function getPost(slug: string) {
   return POSTS.find((p) => p.slug === slug);

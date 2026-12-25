@@ -8,7 +8,8 @@ import {
   loadStem,
   loadTrack,
   planTransition,
-  searchTracks,
+  resolvePicks,
+  TrackGoneError,
   vocalStart,
   type LoadedTrack,
 } from "@/lib/client/dj";
@@ -205,6 +206,23 @@ const VOCAL_GAP_MARGIN = 2.5;
 /** When no line ends near the hop, how far to look before giving up. */
 const WIDE_LATE = 30;
 const WIDE_EARLY = 15;
+/** Waits between tries at loading the next song (sec) - it has the current one's length to arrive. */
+const LOAD_RETRY_SEC = [2, 5, 10];
+/** Load a song, riding out a dropped connection. Gives up at once on a missing file. */
+async function loadPatiently(id: string, wanted: () => boolean): Promise<LoadedTrack> {
+  for (let i = 0; ; i++) {
+    try {
+      return await loadTrack(id);
+    } catch (e) {
+      if (e instanceof TrackGoneError || i >= LOAD_RETRY_SEC.length || !wanted()) throw e;
+      await new Promise((r) => setTimeout(r, LOAD_RETRY_SEC[i] * 1000));
+      if (!wanted()) throw e;
+    }
+  }
+}
+/** Waits between tries when a refill fails (sec); the last one repeats. */
+const REFILL_RETRY_SEC = [2, 5, 15, 30];
+
 /** Styles that hide a vocal cut mid-line: A's last word echoes, rolls or winds down. */
 const MASKS_A_VOCAL = new Set<TransitionStyle>(["echo_out", "tape_stop", "brake", "backspin", "loop_roll"]);
 
@@ -402,7 +420,13 @@ export function useAutoMix() {
     prepared: null as Prepared | null,
     preparing: null as Promise<Prepared | null> | null,
     prepToken: null as object | null,
+    /** The start() whose opener may play - a newer one, or a stop, replaces it. */
+    startToken: null as object | null,
     refilling: false,
+    /** Refills that failed in a row (0 = the last one brought songs). */
+    refillMisses: 0,
+    /** The set wants its next song the moment one arrives (nothing left to play). */
+    hungry: false,
     hopping: false,
     setLog: [] as HopLogEntry[],
     /** Songs hopped away from, newest last, with where each was left (sec). */
@@ -526,6 +550,7 @@ export function useAutoMix() {
     }
   }
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const refillTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     const id = setInterval(() => {
@@ -609,6 +634,10 @@ export function useAutoMix() {
     endPlay("stop");
     if (timer.current) clearTimeout(timer.current);
     timer.current = null;
+    if (refillTimer.current) clearTimeout(refillTimer.current);
+    refillTimer.current = null;
+    st.current.refillMisses = 0;
+    st.current.hungry = false;
     getEngine().stop();
     st.current.running = false;
     st.current.paused = false;
@@ -626,6 +655,7 @@ export function useAutoMix() {
     setNowIdx(-1);
     setNow(null);
     setNextReady(false);
+    setStatus("");
   }
 
   /**
@@ -644,6 +674,7 @@ export function useAutoMix() {
       // re-arm fresh rather than trust a remembered target: prepareNext()
       // may have resolved while paused and skipped arming (see armTimer)
       if (!timer.current) armTimer(s.prepared);
+      feed();
     } else {
       s.paused = true;
       setPaused(true);
@@ -659,6 +690,14 @@ export function useAutoMix() {
     const q = st.current.queue;
     if (!q.length) return;
     endPlay("stop");
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = null;
+    Object.assign(st.current, {
+      prepared: null, preparing: null, prepToken: null, current: null,
+      paused: false, hungry: false, refillMisses: 0, interestUntil: 0,
+    });
+    setPaused(false);
+    setInterestUntil(0);
     st.current.opts = { clipLen: "ai", useAi: true, ...opts };
     beginSet();
     await getEngine().resume();
@@ -670,13 +709,31 @@ export function useAutoMix() {
     setSetLog([]);
     st.current.arcStartedAt = Date.now();
     setArcInfo(currentArc());
-    const first = await loadTrack(q[0].id, setStatus);
-    if (!st.current.running) return;
+    // open on the first song that loads; one bad file must not kill the set
+    const token = (st.current.startToken = {});
+    const mine = () => st.current.running && st.current.startToken === token;
+    let first: LoadedTrack | null = null;
+    while (!first && mine() && st.current.queue.length) {
+      const opener = st.current.queue[0];
+      try {
+        first = await loadTrack(opener.id, setStatus);
+      } catch (e) {
+        console.warn("opener failed:", e);
+        if (mine()) setQueue((cur) => cur.filter((t) => t.id !== opener.id));
+      }
+    }
+    if (!mine()) return;
+    if (!first) {
+      stop();
+      setStatus("couldn't load those songs - check your connection and try again");
+      return;
+    }
+    const firstId = st.current.queue[0].id;
     st.current.current = first;
     st.current.nowIdx = 0;
     setNow(first);
     setNowIdx(0);
-    notePlayed(q[0].id);
+    notePlayed(firstId);
     st.current.setLog.push({
       title: first.meta.title,
       artist: first.meta.artist,
@@ -689,7 +746,7 @@ export function useAutoMix() {
     // open just before a sung line near the hook, not halfway through one
     const startAt = vocalStart(first, Math.max(0, famous - 5), 2);
     getEngine().startTrack(first.buffer, startAt, first.analysis);
-    beginPlay(q[0].id, startAt);
+    beginPlay(firstId, startAt);
     setStatus("");
     prepareNext();
     maybeRefill();
@@ -723,7 +780,19 @@ export function useAutoMix() {
         if (s.prepared?.trackId === target.id) return s.prepared;
 
         setNextReady(false);
-        const next = await loadTrack(target.id);
+        let next: LoadedTrack;
+        try {
+          next = await loadPatiently(target.id, () => st.current.prepToken === token);
+        } catch (e) {
+          // found out now, while there is still a song playing: drop it and
+          // line up the one after, instead of discovering it at the hop
+          if (st.current.prepToken === token && st.current.running) dropBad(target.id);
+          throw e;
+        }
+        const recentStyles = st.current.setLog
+          .slice(-3)
+          .map((e) => e.style)
+          .reverse();
         let plan: TransitionPlan;
         if (st.current.opts.useAi) {
           try {
@@ -733,13 +802,13 @@ export function useAutoMix() {
               stemsAvailable: st.current.opts.stems,
               handoffAvailable: !!handoffFor(current, next),
               arc: currentArc(),
-              recentStyles: st.current.setLog
-                .slice(-3)
-                .map((e) => e.style)
-                .reverse(),
+              recentStyles,
             });
           } catch {
-            plan = heuristicPlan(next, getEngine().position(), current);
+            plan = heuristicPlan(next, getEngine().position(), current, {
+              arcEnergy: currentArc()?.energy,
+              recentStyles,
+            });
           }
         } else {
           plan = heuristicPlan(next, getEngine().position(), current);
@@ -900,7 +969,9 @@ export function useAutoMix() {
     const s = st.current;
     if (!s.running || s.hopping) return;
     s.hopping = true;
+    const before = s.current;
     try {
+      if (reason !== "auto") await unpause();
       let prepared = s.prepared;
       if (!prepared && s.preparing) {
         // wait briefly for in-flight prep (usually just the tail of the audio
@@ -915,8 +986,9 @@ export function useAutoMix() {
         // last resort: heuristic, no AI, still no blocking UI fetch beyond audio
         const target = upcoming();
         if (!target) {
-          // an endless set ran dry (refill still in flight): fetch, don't replay
+          // an endless set ran dry: the refill hops in as soon as it lands
           setStatus("finding the next song…");
+          s.hungry = true;
           maybeRefill();
           return;
         }
@@ -929,16 +1001,67 @@ export function useAutoMix() {
       }
       await executeHop(prepared, reason);
     } catch (e) {
-      setStatus(`hop failed: ${e instanceof Error ? e.message : e} - skipping`);
+      console.warn("hop failed:", e);
+      setStatus("that song wouldn't load - lining up another");
       // never stall the set: drop the bad track and prepare the following one
       const s2 = st.current;
-      const badIdx = s2.opts.endless ? s2.nowIdx + 1 : (s2.nowIdx + 1) % s2.queue.length;
-      setQueue((q) => q.filter((_, i) => i !== badIdx));
-      s2.prepared = null;
-      prepareNext();
+      const bad = upcoming();
+      // the music may already be over (this was the song's end): hop as soon as
+      // the replacement is ready rather than waiting for a timer
+      if (!getEngine().isPlaying()) s2.hungry = true;
+      if (bad && dropBad(bad.id))
+        s2.preparing?.then(() => {
+          setStatus("");
+          feed();
+        });
+      else maybeRefill();
     } finally {
       st.current.hopping = false;
+      // a held NEXT builds tension on the deck; without a hop to release it,
+      // the song would stay thin and echoing
+      if (reason === "drop" && st.current.current === before) getEngine().tension(false);
     }
+  }
+
+  /** The listener asked for another song while paused: that means play. */
+  async function unpause() {
+    const s = st.current;
+    if (!s.paused) return;
+    s.paused = false;
+    setPaused(false);
+    await getEngine().resume();
+  }
+
+  /**
+   * Put a song on now, ahead of whatever was queued - the rest of the queue
+   * still follows it.
+   */
+  async function playNow(track: Track) {
+    const s = st.current;
+    if (!s.running || s.nowIdx < 0) return;
+    setQueue((q) => {
+      const rest = q.filter((t, i) => i <= s.nowIdx || t.id !== track.id);
+      rest.splice(s.nowIdx + 1, 0, track);
+      return rest;
+    });
+    await transitionTo(track);
+  }
+
+  /** Take a song that will not load out of what is still to come. */
+  function dropBad(id: string): boolean {
+    const s = st.current;
+    const at = s.queue.findIndex((t, i) => i !== s.nowIdx && t.id === id);
+    if (at < 0) return false;
+    removeAt(at);
+    return true;
+  }
+
+  /** Hop now if the set is waiting on its next song. */
+  function feed() {
+    const s = st.current;
+    if (!s.hungry || !s.running || s.paused || !upcoming()) return;
+    s.hungry = false;
+    hopNow("auto");
   }
 
   /**
@@ -950,6 +1073,7 @@ export function useAutoMix() {
     if (!s.current || !s.running || s.hopping) return;
     s.hopping = true;
     try {
+      await unpause();
       let prepared =
         resumeAt == null && s.prepared?.trackId === track.id ? s.prepared : null;
       if (!prepared) {
@@ -977,7 +1101,11 @@ export function useAutoMix() {
       }
       await executeHop(prepared, "pick", resumeAt != null);
     } catch (e) {
-      setStatus(`transition failed: ${e instanceof Error ? e.message : e}`);
+      console.warn("transition failed:", e);
+      setStatus("that song wouldn't load - pick another");
+      // the one playing keeps going, with its own next song still lined up
+      dropBad(track.id);
+      armTimer(st.current.prepared);
     } finally {
       st.current.hopping = false;
     }
@@ -1129,20 +1257,30 @@ export function useAutoMix() {
     setLastHop(hop);
     // remember where this song was left, so BACK can return to it (going back
     // itself doesn't, or BACK would bounce between the same two songs)
-    const leaving = s.queue[s.nowIdx];
-    if (!back && leaving && !ranOut) {
-      s.history.push({ track: leaving, at: plan.outPoint });
+    if (!back && !ranOut) {
+      // the song itself, not its queue row: a new vibe may have replaced the queue
+      s.history.push({ track: current.meta, at: plan.outPoint });
       if (s.history.length > 50) s.history.shift();
       setCanGoBack(true);
     }
     endPlay(end, plan.outPoint);
     beginPlay(prepared.trackId, prepared.matched ? prepared.matched.inPoint : plan.inPoint);
     setLastPlan(plan);
+    s.hungry = false;
     s.current = next;
     s.prepared = null;
     s.preparing = null;
-    const idxInQueue = s.queue.findIndex((t) => t.id === prepared.trackId);
-    s.nowIdx = idxInQueue >= 0 ? idxInQueue : (s.nowIdx + 1) % s.queue.length;
+    // the same song can sit in the queue twice: take the row we are heading for
+    const isIt = (t: Track) => t.id === prepared.trackId;
+    const behind = s.queue.slice(0, Math.max(0, s.nowIdx)).findLastIndex(isIt);
+    const ahead = s.queue.findIndex((t, i) => i >= s.nowIdx && isIt(t));
+    let row = back ? (behind >= 0 ? behind : ahead) : ahead >= 0 ? ahead : behind;
+    if (row < 0) {
+      // not in the queue any more (BACK after the vibe replaced it): put it in
+      row = Math.max(0, back ? s.nowIdx : s.nowIdx + 1);
+      setQueue((q) => [...q.slice(0, row), next.meta, ...q.slice(row)]);
+    }
+    s.nowIdx = row;
     setNow(next);
     setNowIdx(s.nowIdx);
     setNextReady(false);
@@ -1209,16 +1347,19 @@ export function useAutoMix() {
   /** Endless mode: keep ≥4 unplayed tracks ahead by asking the AI for more. */
   async function maybeRefill() {
     const s = st.current;
-    if (!s.opts.endless || s.refilling) return;
+    if (!s.running || !s.opts.endless || s.refilling) return;
+    const setId = s.setId;
+    if (refillTimer.current) clearTimeout(refillTimer.current);
+    refillTimer.current = null;
     const remaining = s.queue.length - 1 - s.nowIdx;
     if (remaining >= 4) return;
     // 1-song start: with nothing else queued, prepare-ahead locked onto the
     // current song itself - remember so we can re-aim it at the fresh tracks
     const wasStarved = remaining <= 0;
     s.refilling = true;
+    let got = 0;
     try {
-      const currentTrack = s.queue[s.nowIdx];
-      if (!currentTrack) return;
+      if (!s.current) return;
       // arc director: refill with songs that match where the curve is HEADED,
       // looking a little ahead so the next batch lands at the right energy
       const arc = s.opts.arc
@@ -1232,7 +1373,7 @@ export function useAutoMix() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          current: `${currentTrack.title} - ${currentTrack.artist}`,
+          current: `id:${s.current.meta.id}`,
           arc: arc
             ? { energy: +arc.energy.toFixed(2), phase: arc.phase, bpm: arc.bpm }
             : undefined,
@@ -1244,16 +1385,20 @@ export function useAutoMix() {
           exclude: s.queue.slice(-150).map((t) => t.id),
         }),
       });
-      if (!res.ok) return;
-      const { suggestions } = await res.json();
-      const found = await Promise.all(
-        (suggestions as { query: string }[]).slice(0, 6).map((sg) =>
-          searchTracks(sg.query).then((r) => r[0] ?? null).catch(() => null)
-        )
-      );
-      const fresh = found.filter(
-        (t): t is Track => !!t && !st.current.queue.some((q) => q.id === t.id)
-      );
+      if (!res.ok) throw new Error(`suggest answered ${res.status}`);
+      const { suggestions } = (await res.json()) as {
+        suggestions: { query: string; track?: Track }[];
+      };
+      const found = await resolvePicks(suggestions.slice(0, 6));
+      const fresh = found
+        .map((f) => f.track)
+        .filter((t) => !st.current.queue.some((q) => q.id === t.id));
+      got = fresh.length;
+      if (!st.current.running) return;
+      if (st.current.setId !== setId) {
+        got = 0; // the vibe changed while this was in flight: ask again for the new one
+        return;
+      }
       if (fresh.length) {
         setQueue((q) => [...q, ...fresh]);
         if (wasStarved) {
@@ -1265,9 +1410,19 @@ export function useAutoMix() {
         }
       }
     } catch {
-      /* refill is best-effort */
+      /* tried again below */
     } finally {
       s.refilling = false;
+      s.refillMisses = got ? 0 : s.refillMisses + 1;
+      if (s.running && !got) {
+        // an endless set must not end because one request failed
+        const wait = REFILL_RETRY_SEC[Math.min(s.refillMisses, REFILL_RETRY_SEC.length) - 1];
+        refillTimer.current = setTimeout(() => maybeRefill(), wait * 1000);
+        // music already over and still nothing new: replay the set meanwhile
+        if (s.hungry && s.refillMisses >= 2 && !s.paused && !getEngine().isPlaying())
+          transitionTo(s.queue[0]);
+      }
+      feed();
     }
   }
 
@@ -1306,6 +1461,34 @@ export function useAutoMix() {
       }
     }
     if (s.running) prepareNext(); // no-op if the next target didn't change
+  }
+
+  /**
+   * Take a row out of the queue. Keeps `nowIdx` on the playing song and, when
+   * the removed row was the prepared next one, lines up the song after it.
+   * The playing song itself stays.
+   */
+  function removeAt(index: number) {
+    const s = st.current;
+    if (index < 0 || index >= s.queue.length || (s.running && index === s.nowIdx)) return;
+    const last = s.nowIdx + 1 >= s.queue.length;
+    const wasNext = s.running && index === (last && !s.opts.endless ? 0 : s.nowIdx + 1);
+    setQueue((q) => q.filter((_, i) => i !== index));
+    if (!s.running) return;
+    if (index < s.nowIdx) {
+      s.nowIdx -= 1;
+      setNowIdx(s.nowIdx);
+    }
+    if (wasNext) {
+      s.prepared = null;
+      s.prepToken = null;
+      s.preparing = null;
+      setNextReady(false);
+      if (timer.current) clearTimeout(timer.current);
+      timer.current = null;
+      prepareNext();
+    }
+    maybeRefill();
   }
 
   /** Update options mid-set (e.g. switching the forced trick live). */
@@ -1392,6 +1575,8 @@ export function useAutoMix() {
     tapInterest,
     seekTo,
     moveInQueue,
+    removeAt,
+    playNow,
     startRecording,
     stopRecording,
   };

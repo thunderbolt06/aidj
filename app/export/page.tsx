@@ -4,6 +4,7 @@ import { useState } from "react";
 import type { Track } from "@/lib/types";
 import { loadTrack, type LoadedTrack } from "@/lib/client/dj";
 import { audioBufferToWav, renderReel } from "@/lib/audio/render";
+import { canRecordVideo, recordReelVideo } from "@/lib/client/reelVideo";
 import { SearchPicker } from "@/components/SearchPicker";
 import { Cover } from "@/components/Cover";
 
@@ -17,7 +18,7 @@ export default function ExportPage() {
   const [clipSec, setClipSec] = useState(18);
   const [status, setStatus] = useState("");
   const [wavUrl, setWavUrl] = useState("");
-  const [mp4Url, setMp4Url] = useState("");
+  const [video, setVideo] = useState<{ url: string; ext: string } | null>(null);
   const [rendering, setRendering] = useState(false);
 
   const totalSec = Math.round(
@@ -28,7 +29,7 @@ export default function ExportPage() {
     if (tracks.length < 2) return;
     setRendering(true);
     setWavUrl("");
-    setMp4Url("");
+    setVideo(null);
     try {
       setStatus("loading songs…");
       const loaded: LoadedTrack[] = [];
@@ -39,25 +40,28 @@ export default function ExportPage() {
       const wav = audioBufferToWav(buffer);
       setWavUrl(URL.createObjectURL(wav));
 
-      setStatus("building the vertical video (ffmpeg)…");
-      const meta = {
-        clips: tracks.map((t, i) => ({
-          image: t.thumbnail,
-          duration: i === tracks.length - 1 ? clipSec : clipSec - 1.5,
-        })),
-      };
-      const res = await fetch(
-        `/api/video?meta=${encodeURIComponent(JSON.stringify(meta))}`,
-        { method: "POST", headers: { "Content-Type": "audio/wav" }, body: wav }
-      );
-      if (res.ok) {
-        setMp4Url(URL.createObjectURL(await res.blob()));
-        setStatus("");
-      } else {
-        const err = await res.json().catch(() => null);
-        setStatus(
-          `video failed (${err?.error ?? res.status}) - WAV is still ready below`
+      if (!canRecordVideo()) {
+        setStatus("this browser can't record video - the audio is ready below");
+        return;
+      }
+      try {
+        const { blob, ext } = await recordReelVideo(
+          buffer,
+          tracks.map((t, i) => ({
+            id: t.id,
+            duration: i === tracks.length - 1 ? clipSec : clipSec - 1.5,
+          })),
+          {
+            onProgress: (p) =>
+              setStatus(
+                `recording the video… ${Math.round(p * 100)}% (keep this tab open; the audio is ready below)`
+              ),
+          }
         );
+        setVideo({ url: URL.createObjectURL(blob), ext });
+        setStatus("");
+      } catch {
+        setStatus("couldn't record the video - the audio is ready below");
       }
     } catch (e) {
       setStatus(e instanceof Error ? e.message : "render failed");
@@ -67,11 +71,11 @@ export default function ExportPage() {
   }
 
   return (
-    <main className="mx-auto max-w-3xl p-6 space-y-6">
+    <main className="mx-auto w-full max-w-3xl p-6 space-y-6">
       <header>
         <h1 className="text-2xl font-bold">Export Reel</h1>
         <p className="text-sm text-zinc-400">
-          2-3 songs → one ≤60s mega-mix of just the famous parts → download as
+          2-3 songs → one mega-mix of just the famous parts → download as
           audio or a vertical video for Reels/Shorts. Post it, check the vibe.
         </p>
       </header>
@@ -132,15 +136,15 @@ export default function ExportPage() {
 
       {status && <p className="animate-pulse text-sm text-amber-400">{status}</p>}
 
-      {(wavUrl || mp4Url) && (
+      {(wavUrl || video) && (
         <div className="flex flex-wrap gap-3">
-          {mp4Url && (
+          {video && (
             <a
-              href={mp4Url}
-              download="aidj-reel.mp4"
+              href={video.url}
+              download={`aidj-reel.${video.ext}`}
               className="rounded-lg bg-emerald-600 px-5 py-2 font-semibold hover:bg-emerald-500"
             >
-              ⬇ Download video (.mp4)
+              ⬇ Download video (.{video.ext})
             </a>
           )}
           {wavUrl && (
@@ -154,9 +158,9 @@ export default function ExportPage() {
           )}
         </div>
       )}
-      {mp4Url && (
+      {video && (
         // eslint-disable-next-line jsx-a11y/media-has-caption
-        <video src={mp4Url} controls className="max-h-96 rounded-xl" />
+        <video src={video.url} controls className="max-h-96 rounded-xl" />
       )}
     </main>
   );

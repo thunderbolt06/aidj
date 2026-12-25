@@ -5,9 +5,11 @@ import type { LyricLine, Track } from "@/lib/types";
 import { getEngine, loadTrack, searchTracks, type LoadedTrack } from "@/lib/client/dj";
 import {
   audioBufferToWav,
+  renderSpeechSlice,
   renderWordplayClip,
   sliceAudioBuffer,
 } from "@/lib/audio/render";
+import { canRecordVideo, recordReelVideo } from "@/lib/client/reelVideo";
 import { SearchPicker } from "@/components/SearchPicker";
 import { Cover } from "@/components/Cover";
 
@@ -51,13 +53,16 @@ function lineEnd(lyrics: LyricLine[], time: number): number {
   return Math.min(end, time + 8); // a "line" longer than 8s is an instrumental gap
 }
 
+/** The aligner said it isn't available: use estimates for the rest of the visit. */
+let alignOff = false;
+
 /**
  * Whisper-verify where the word is actually sung: transcribe the window
  * around the lyric line with word timestamps and pick the occurrence closest
  * to the estimate. Returns null when Whisper can't hear the word.
  */
 async function alignWord(
-  videoId: string,
+  song: LoadedTrack,
   lineTime: number,
   lineEndTime: number,
   word: string,
@@ -65,20 +70,24 @@ async function alignWord(
 ): Promise<{ start: number; end: number } | null> {
   try {
     const windowStart = Math.max(0, lineTime - 2);
-    const res = await fetch("/api/align", {
+    if (alignOff) return null;
+    const wav = await renderSpeechSlice(
+      song.buffer,
+      windowStart,
+      Math.min(30, lineEndTime - windowStart + 3)
+    );
+    const q = new URLSearchParams({ id: song.meta.id, windowStart: String(windowStart), word });
+    const res = await fetch(`/api/align?${q}`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        id: videoId,
-        windowStart,
-        windowDur: Math.min(30, lineEndTime - windowStart + 3),
-        word,
-      }),
+      headers: { "Content-Type": "audio/wav" },
+      body: wav,
     });
     if (!res.ok) return null;
-    const { hits } = (await res.json()) as {
+    const { available, hits } = (await res.json()) as {
+      available: boolean;
       hits: { start: number; end: number }[];
     };
+    if (!available) alignOff = true;
     if (!hits?.length) return null;
     return hits.reduce((best, h) =>
       Math.abs(h.start - estimate) < Math.abs(best.start - estimate) ? h : best
@@ -148,17 +157,18 @@ export default function LyricDjPage() {
       if (!seedLyrics.length)
         throw new Error("no synced lyrics for the seed - try another song");
 
-      setStatus("AI building the lyric chain…");
+      setStatus("building the lyric chain…");
       const chainRes = await fetch("/api/ai/lyricchain", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           title: t.title,
+          id: t.id,
           lines: seedLyrics,
           famousStart: seedLoaded.meta.famousStart,
         }),
       });
-      if (!chainRes.ok) throw new Error("chain failed - ANTHROPIC_API_KEY?");
+      if (!chainRes.ok) throw new Error("couldn't reach the library - try again in a moment");
       const { chain: picks } = (await chainRes.json()) as {
         chain: { query: string; sharedWord: string | null; connection: string }[];
       };
@@ -167,12 +177,7 @@ export default function LyricDjPage() {
       const candidates = await Promise.all(
         picks.map(async (pick) => {
           try {
-            // "official audio" uploads have no cinematic intro, so lrclib
-            // timestamps actually line up with the audio we play
-            const results = await searchTracks(`${pick.query} official audio`)
-              .catch(() => [])
-              .then((r) => (r.length ? r : searchTracks(pick.query).catch(() => [])));
-            const found = results[0];
+            const found = (await searchTracks(pick.query))[0];
             if (!found) return null;
             const [loaded, lyrics] = await Promise.all([
               loadTrack(found.id),
@@ -222,7 +227,7 @@ export default function LyricDjPage() {
 
       // Whisper pass: replace proportional estimates with the REAL sung
       // transients of every handoff word (both songs, in parallel)
-      setStatus("Whisper-aligning the exact words in the audio…");
+      setStatus("finding the exact words in the audio…");
       const handoffs = await Promise.all(
         matches.map(async (m, i) => {
           if (!m) return null;
@@ -250,14 +255,14 @@ export default function LyricDjPage() {
           const bEst = estimateWordTime(nxt.lyrics, m.bTime, m.bLine, m.sharedWord);
           const [aHit, bHit] = await Promise.all([
             alignWord(
-              stop.track.id,
+              stop.loaded,
               m.aTime,
               lineEnd(stop.lyrics, m.aTime),
               m.sharedWord,
               aEst
             ),
             alignWord(
-              nxt.track.id,
+              nxt.loaded,
               m.bTime,
               lineEnd(nxt.lyrics, m.bTime),
               m.sharedWord,
@@ -347,7 +352,7 @@ export default function LyricDjPage() {
             [beat / 4, beat / 2, beat, beat * 2].find((d) => d >= wordDur * 0.85) ??
             beat * 2;
           setStatus(
-            `✨ looping “${h.sharedWord}” ×4${h.aligned ? " (whisper-aligned)" : ""}…`
+            `✨ looping “${h.sharedWord}” ×4${h.aligned ? " (exact)" : ""}…`
           );
           getEngine().stutterTransition(next.loaded.buffer, {
             loopStart: h.aWordTime,
@@ -392,30 +397,35 @@ export default function LyricDjPage() {
         { buffer: next.loaded.buffer, bpm: next.loaded.analysis.bpm },
         { aWordTime: h.aWordTime, aWordEnd: h.aWordEnd, bWordTime: h.bWordTime }
       );
-      const wav = audioBufferToWav(buf);
-      setExportMsg("building the vertical video…");
-      const meta = {
-        clips: [
-          { image: stop.track.thumbnail, duration: buf.duration * 0.62 },
-          { image: next.track.thumbnail, duration: buf.duration * 0.45 },
-        ],
-        caption: h.sharedWord,
-      };
-      const res = await fetch(
-        `/api/video?meta=${encodeURIComponent(JSON.stringify(meta))}`,
-        { method: "POST", headers: { "Content-Type": "audio/wav" }, body: wav }
-      );
+      let blob: Blob = audioBufferToWav(buf);
+      let ext = "wav";
+      let note = "";
+      if (canRecordVideo()) {
+        try {
+          const video = await recordReelVideo(
+            buf,
+            [
+              { id: stop.track.id, duration: buf.duration * 0.58 },
+              { id: next.track.id, duration: buf.duration * 0.42 },
+            ],
+            {
+              caption: h.sharedWord,
+              onProgress: (p) => setExportMsg(`recording the video… ${Math.round(p * 100)}%`),
+            }
+          );
+          blob = video.blob;
+          ext = video.ext;
+        } catch {
+          note = "couldn't record the video - downloaded the audio instead";
+        }
+      } else note = "this browser can't record video - downloaded the audio instead";
+      const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
-      if (res.ok) {
-        a.href = URL.createObjectURL(await res.blob());
-        a.download = `wordplay-${h.sharedWord}.mp4`;
-      } else {
-        a.href = URL.createObjectURL(wav);
-        a.download = `wordplay-${h.sharedWord}.wav`;
-        setExportMsg("video failed - downloaded audio instead");
-      }
+      a.href = url;
+      a.download = `wordplay-${h.sharedWord}.${ext}`;
       a.click();
-      setExportMsg("");
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+      setExportMsg(note);
     } catch (e) {
       setExportMsg(e instanceof Error ? e.message : "export failed");
     } finally {
@@ -428,7 +438,7 @@ export default function LyricDjPage() {
     active?.lyrics.findLast?.((l) => l.time <= position) ?? null;
 
   return (
-    <main className="mx-auto max-w-3xl p-6 space-y-6">
+    <main className="mx-auto w-full max-w-3xl p-6 space-y-6">
       <header>
         <h1 className="text-2xl font-bold">Lyric DJ</h1>
         <p className="text-sm text-zinc-400">
@@ -515,7 +525,7 @@ export default function LyricDjPage() {
                       disabled={exporting !== null}
                       className="mt-2 rounded-lg border border-emerald-700 px-3 py-1 text-xs text-emerald-300 hover:bg-emerald-950/40 disabled:opacity-40"
                     >
-                      {exporting === i ? "rendering…" : "🎬 Export this edit"}
+                      {exporting === i ? exportMsg || "rendering…" : "🎬 Export this edit"}
                     </button>
                   )}
                 </div>

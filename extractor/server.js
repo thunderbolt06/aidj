@@ -223,7 +223,6 @@ async function renderVideo(wav, meta, res) {
     // Covers are square, so cropping one to portrait would drop ~44% of the art
     // and blow the rest up 4x: instead the cover sits sharp in the middle of a
     // blurred, darkened fill of itself (blur on a 1/10-size copy, then upscaled).
-    // Keep in step with app/api/video/route.ts.
     const filters = meta.clips
       .map(
         (_, i) =>

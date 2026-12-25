@@ -27,7 +27,7 @@ export default function PadsPage() {
   }
 
   return (
-    <main className="mx-auto max-w-2xl space-y-6 p-6">
+    <main className="mx-auto w-full max-w-2xl space-y-6 p-6">
       <TransitionRating hop={mix.lastHop} onRate={mix.rateHop} />
       <header>
         <h1 className="text-2xl font-bold">FX Pad</h1>
